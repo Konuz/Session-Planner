@@ -8,6 +8,7 @@ import type { Exposure } from '../lib/exposures'
 import type { Field } from '../lib/fieldTarget'
 import { isValidTimeZone, type WeatherProviderId } from '../lib/services'
 import type { Levels } from '../lib/stretch'
+import type { CameraDraft, SetDraft, TelescopeDraft } from './equipmentDraft'
 
 export interface Location {
   name: string
@@ -191,14 +192,17 @@ export interface State {
   stepHistory(delta: number): void
   setFreeField(field: Field): void
   setFramePinned(pinned: boolean): void
-  addEquipmentSet(): void
+  /** Nowy aktywny zestaw z formularza „Dodaj zestaw”. Niekompletny formularz nic nie zmienia. */
+  addEquipmentSet(draft: SetDraft): void
   removeEquipmentSet(): void
   selectEquipmentSet(id: string): void
   renameEquipmentSet(name: string): void
   setEquipment(patch: Partial<Equipment>): void
-  addTelescope(): void
+  /** Teleskop z formularza „Dodaj” do bieżącego zestawu; własny trafia też na listę „Moje teleskopy”. */
+  addTelescope(draft: TelescopeDraft): void
   removeTelescope(): void
-  addCamera(): void
+  /** Jak `addTelescope`, dla kamery. */
+  addCamera(draft: CameraDraft): void
   removeCamera(): void
   setMinAlt(v: number): void
   setMinVisibleMinutes(v: number | 'night'): void

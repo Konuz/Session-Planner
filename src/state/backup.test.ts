@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { fieldId } from '../lib/fieldTarget'
 import { backupFileName, backupText, parseBackup, restoreBackup } from './backup'
+import { setDraftOf } from './equipmentDraft'
 import { useStore, type PlanItem } from './store'
 
 const now = Date.UTC(2026, 10, 22, 12)
@@ -33,7 +34,7 @@ describe('kopia zapasowa', () => {
   it('kopia odtwarza plan, sprzęt i lokalizację', async () => {
     const s = useStore.getState()
     s.setLocation({ name: 'Zakopane', region: 'Tatry', latDeg: 49.3, lonDeg: 19.95, elevationM: 830, timeZone: 'Europe/Warsaw' })
-    s.addEquipmentSet()
+    s.addEquipmentSet(setDraftOf(s.equipment))
     useStore.getState().setEquipment({ focalLengthMm: 750 })
     useStore.setState({ plan: [catalogTarget, fieldTarget] })
     const before = useStore.getState()

@@ -8,6 +8,7 @@ import { isThumbSource } from '../lib/thumbs'
 import { planExposures } from '../lib/exposures'
 import { fieldId, sanitizeField } from '../lib/fieldTarget'
 import { DEFAULT_WEATHER_PROVIDER, isValidTimeZone, normalizeWeatherProvider } from '../lib/services'
+import { applyCameraDraft, applyTelescopeDraft, nextSetName } from './equipmentDraft'
 import {
   DEFAULT_EQUIPMENT,
   DEFAULT_EQUIPMENT_SET,
@@ -158,16 +159,20 @@ export const useStore = create<State>()(
         framingView: { ...s.framingView, photoCenter: null },
       })),
       setFramePinned: (framePinned) => set({ framePinned }),
-      addEquipmentSet: () => set((s) => {
+      addEquipmentSet: (draft) => set((s) => {
+        const withTelescope = applyTelescopeDraft(s.equipment, s.savedTelescopes, draft.telescope)
+        const withCamera = withTelescope && applyCameraDraft(withTelescope.equipment, s.savedCameras, draft.camera)
+        if (!withTelescope || !withCamera) return s
         const numericIds = s.equipmentSets.map((item) => Number(item.id)).filter(Number.isFinite)
         const id = String(Math.max(0, ...numericIds) + 1)
-        const names = new Set(s.equipmentSets.map((item) => item.name))
-        let number = s.equipmentSets.length + 1
-        while (names.has(`Zestaw ${number}`)) number++
-        const equipmentSet = { id, name: `Zestaw ${number}`, equipment: s.equipment }
+        const equipment = { ...withCamera.equipment, seeingArcsec: draft.seeingArcsec }
+        const equipmentSet = { id, name: draft.name.trim() || nextSetName(s.equipmentSets), equipment }
         return {
+          equipment,
           equipmentSets: [...s.equipmentSets, equipmentSet],
           activeEquipmentSetId: id,
+          savedTelescopes: withTelescope.savedTelescopes,
+          savedCameras: withCamera.savedCameras,
         }
       }),
       removeEquipmentSet: () => set((s) => {
@@ -199,30 +204,17 @@ export const useStore = create<State>()(
           binning: patch.binning ?? item.binning, mono: patch.mono ?? item.mono,
         } : item),
       })),
-      addTelescope: () => set((s) => {
-        const id = crypto.randomUUID()
-        return {
-          savedTelescopes: [...s.savedTelescopes, {
-            id, name: s.equipment.telescopeName || 'Własny teleskop',
-            apertureMm: s.equipment.apertureMm, focalLengthMm: s.equipment.focalLengthMm, reducer: s.equipment.reducer,
-          }],
-          ...updateEquipment(s, { telescopeId: id }),
-        }
+      addTelescope: (draft) => set((s) => {
+        const next = applyTelescopeDraft(s.equipment, s.savedTelescopes, draft)
+        return next ? { savedTelescopes: next.savedTelescopes, ...updateEquipment(s, next.equipment) } : s
       }),
       removeTelescope: () => set((s) => ({
         savedTelescopes: s.savedTelescopes.filter((item) => item.id !== s.equipment.telescopeId),
         ...updateEquipment(s, { telescopeId: 'custom' }, 'telescopeId'),
       })),
-      addCamera: () => set((s) => {
-        const id = crypto.randomUUID()
-        return {
-          savedCameras: [...s.savedCameras, {
-            id, name: s.equipment.cameraName || 'Własna kamera', widthPx: s.equipment.widthPx,
-            heightPx: s.equipment.heightPx, pixelUm: s.equipment.pixelUm,
-            binning: s.equipment.binning, mono: s.equipment.mono,
-          }],
-          ...updateEquipment(s, { cameraId: id }),
-        }
+      addCamera: (draft) => set((s) => {
+        const next = applyCameraDraft(s.equipment, s.savedCameras, draft)
+        return next ? { savedCameras: next.savedCameras, ...updateEquipment(s, next.equipment) } : s
       }),
       removeCamera: () => set((s) => ({
         savedCameras: s.savedCameras.filter((item) => item.id !== s.equipment.cameraId),

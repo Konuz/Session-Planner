@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
+import { setDraftOf } from './equipmentDraft'
 
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals() })
 
@@ -69,7 +70,7 @@ it('przenosi poprzedni sprzęt do Zestawu 1 i odtwarza oba zestawy po zmianach',
   expect(useStore.getState().equipmentSets[0]).toMatchObject({ id: firstId, name: 'Zestaw 1' })
   expect(useStore.getState().equipment).toMatchObject({ focalLengthMm: 750, widthPx: 4144 })
 
-  useStore.getState().addEquipmentSet()
+  useStore.getState().addEquipmentSet(setDraftOf(useStore.getState().equipment))
   const secondId = useStore.getState().activeEquipmentSetId
   expect(secondId).not.toBe(firstId)
   expect(useStore.getState().equipmentSets[1].name).toBe('Zestaw 2')

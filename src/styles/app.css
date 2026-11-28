@@ -249,8 +249,9 @@ select option, select optgroup { background-color: var(--card-solid); color: var
   transition: border-color 0.15s var(--ease-std), background-color 0.15s var(--ease-std);
 }
 .equipment-view .control, .framing-stage .control { height: 28px; min-height: 28px; }
-.equipment-set .panel-title { display: grid; grid-template-columns: minmax(0, 1fr) repeat(2, 60px); }
-.equipment-set h2.panel-title > .button { grid-column: 2 / -1; }
+.equipment-set .panel-title { display: grid; grid-template-columns: minmax(0, 1fr) repeat(2, 80px); }
+.equipment-set h2.panel-title > .button:only-of-type { grid-column: 2 / -1; }
+.equipment-set h2.panel-title > .control { min-width: 0; text-transform: none; }
 .equipment-set-name { text-transform: none; overflow-wrap: anywhere; }
 .equipment-set h3.panel-title { margin-top: 20px; }
 .equipment-set .form-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 180px), 1fr)); }
