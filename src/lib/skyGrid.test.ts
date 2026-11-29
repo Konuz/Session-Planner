@@ -80,6 +80,17 @@ describe('linie siatki w widocznym obszarze', () => {
     expect(minorTop).toBeGreaterThan(88)
   })
 
+  it('pośrednie południki kończą się na głównej linii Dec, nie w pustym miejscu (telefon, pole 41°, Smok)', () => {
+    const view = { raDeg: 266.03, decDeg: 48.87, cornerDeg: 36.2, edgeDeg: 22.66, pxPerDeg: 8.06 }
+    const decHi = view.decDeg + view.cornerDeg
+    const minorTops = equatorialGrid(view).filter((l) => l.kind === 'ra' && !l.major).map((l) => Math.max(...l.points.map(decOf)))
+    expect(minorTops.length).toBeGreaterThan(0)
+    for (const top of minorTops) {
+      const onLine = Math.abs(top / 10 - Math.round(top / 10)) < 1e-6
+      expect(onLine || Math.abs(top - decHi) < 1e-6).toBe(true)
+    }
+  })
+
   it('na całej kopule Dec od −80° do +80° bez biegunów', () => {
     const lines = equatorialGrid({ raDeg: 100, decDeg: 52, cornerDeg: 131, edgeDeg: 94, pxPerDeg: pxPerDeg(184) })
     const majorDecs = lines.filter((l) => l.kind === 'dec' && l.major).map((l) => l.label)

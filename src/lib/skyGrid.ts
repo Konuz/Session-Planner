@@ -112,8 +112,12 @@ export function equatorialGrid(view: { raDeg: number; decDeg: number; cornerDeg:
     const isMajor = t % ra.major === 0
     let lo = decLo, hi = decHi
     if (!isMajor) {
-      // Pośrednie południki tylko tam, gdzie ich odstęp na ekranie nie spada poniżej MINOR_PX.
-      const limit = Math.acos(Math.min(1, MINOR_PX / ((ra.minor / 240) * pxPerDeg))) / DEG
+      // Pośrednie południki tam, gdzie ich odstęp na ekranie nie spada poniżej MINOR_PX, aż do najbliższej głównej linii Dec
+      // (w górę; gdyby to był biegun, w dół), żeby kończyły się na narysowanym kręgu, a nie w pustym miejscu.
+      const spacing = Math.acos(Math.min(1, MINOR_PX / ((ra.minor / 240) * pxPerDeg))) / DEG
+      const majorDeg = dec.major / 3600
+      const up = Math.ceil(spacing / majorDeg - 1e-9) * majorDeg
+      const limit = up < 90 ? up : Math.floor(spacing / majorDeg) * majorDeg
       lo = Math.max(lo, -limit)
       hi = Math.min(hi, limit)
       if (hi <= lo) continue
