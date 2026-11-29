@@ -86,6 +86,18 @@ main() {
   host=${TRACKER_HOST:-tracker.konuzastro.pl}
   cd "$repo"
 
+  step 'Kod'
+  if git rev-parse --abbrev-ref '@{u}' >/dev/null 2>&1; then
+    local before
+    before=$(git rev-parse HEAD)
+    git pull --ff-only
+    # Nowa wersja skryptu działa od razu, nie dopiero przy następnym uruchomieniu.
+    if [[ $(git rev-parse HEAD) != "$before" && -z ${TRACKER_REEXEC:-} ]]; then
+      info 'Pobrano nową wersję, uruchamiam zaktualizowany skrypt.'
+      TRACKER_REEXEC=1 exec bash "$repo/deploy/install.sh" "$@"
+    fi
+  fi
+
   step 'Pakiety'
   local pkgs=(npm git base-devel cloudflared curl)
   node_ok || pkgs+=(nodejs-lts-krypton)
@@ -93,8 +105,7 @@ main() {
   find_pixi >/dev/null || pkgs+=(pixi)   # regresor odległości (pakiet w repozytorium extra)
   sudo pacman -S --needed "${pkgs[@]}" || die 'pacman nie zainstalował pakietów. Zaktualizuj system (sudo pacman -Syu) i uruchom skrypt ponownie.'
 
-  step 'Kod i zależności'
-  if git rev-parse --abbrev-ref '@{u}' >/dev/null 2>&1; then git pull --ff-only; fi
+  step 'Zależności'
   npm ci
   node -e "import('sharp').then(() => console.log('sharp: OK'))"
 
