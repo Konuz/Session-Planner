@@ -1219,7 +1219,11 @@ input[type='checkbox']:checked::after {
 @media (max-width: 900px) {
   .observatory { padding: 0; }
   .obs-window { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(300px, 1fr) auto auto auto auto; overflow: auto; }
-  .obs-aside { grid-column: 1; grid-row: auto; max-height: 420px; }
+  /* Panel rośnie z treścią, a lista ma stałą wysokość: przy sztywnej wysokości panelu stopka nachodziła na listę. */
+  .obs-aside { grid-column: 1; grid-row: auto; }
+  .obs-list { height: 260px; }
+  .obs-reference { left: 8px; bottom: 8px; width: 96px; padding: 4px; }
+  .obs-reference .label { font-size: 8px; }
   .obs-histogram { grid-column: 1; }
   .obs-legend .faint, .obs-hint { display: none; }
   /* Okno „Pozycja 3D” w stanie zdjęcia przewija się; panel listy nie może się ścisnąć do nagłówka inspektora. */
