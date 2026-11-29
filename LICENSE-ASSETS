@@ -6,10 +6,9 @@ All third-party datasets, artwork, imagery, tiles, fonts, external solvers, and 
 
 ---
 
-## 1. Proprietary KONUZASTRO Branding and Gallery Photos (All Rights Reserved)
+## 1. Proprietary KONUZASTRO Branding (All Rights Reserved)
 
 * `public/michal-kania-logo.jpg`, `public/favicon.png`, and UI icons under `public/icons/` (excluding `moon-phases/moon-full.webp`): Copyright (c) 2026 Michał Kania / KONUZASTRO (`https://konuzastro.pl`). All Rights Reserved.
-* Author astrophotography images resolved dynamically via `/api/astrobin-photo` (AstroBin user `Konuz`): Copyright (c) Michał Kania / KONUZASTRO. All Rights Reserved.
 
 ---
 

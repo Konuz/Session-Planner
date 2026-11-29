@@ -7,7 +7,6 @@ scripts/.cache/regressor/*
 !scripts/.cache/regressor/*.json
 .env
 .env.*
-!.env.example
 *.tar
 .ruff_cache/
 __pycache__/

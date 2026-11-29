@@ -2,7 +2,6 @@ import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
 import { loadEnv } from 'vite'
 import { defineConfig } from 'vitest/config'
-import { astrobinPhoto } from './server/astrobin.ts'
 import { createHipsProxy } from './server/hipsProxy.ts'
 import { photoApi } from './server/photo.ts'
 import type { ServerResponse } from 'node:http'
@@ -13,7 +12,7 @@ export default defineConfig(({ mode }) => {
     plugins: [
       react(),
       {
-        name: 'astrobin-photo-api',
+        name: 'tracker-api',
         apply: 'serve',
         configureServer(server) {
           const apiError = (error: unknown, res: ServerResponse) => {
@@ -26,9 +25,6 @@ export default defineConfig(({ mode }) => {
           }
           server.middlewares.use('/api/photo', (req, res) => {
             photoApi(req, res, env).catch((error) => apiError(error, res))
-          })
-          server.middlewares.use('/api/astrobin-photo', (req, res) => {
-            astrobinPhoto(req, res, env).catch((error) => apiError(error, res))
           })
           const hipsApi = createHipsProxy(env)
           server.middlewares.use('/api/hips', (req, res) => {

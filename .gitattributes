@@ -1,0 +1,2 @@
+# Skrypt i usługa dla Linuksa: CRLF z kopii roboczej na Windows psuje bash i systemd.
+deploy/* text eol=lf

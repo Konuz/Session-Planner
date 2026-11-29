@@ -1,13 +1,13 @@
 # Usługa użytkownika systemd dla serwera domowego z Linuksem.
 # Instalacja i Cloudflare Tunnel: docs/uruchomienie.md, sekcja „Serwer domowy z Linuksem i Cloudflare Tunnel”.
-# Zakłada repozytorium w ~/Session-Planner; przy innym katalogu, subdomenie albo ścieżce pixi popraw kopię
-# w ~/.config/systemd/user/.
+# deploy/install.sh kopiuje ją do ~/.config/systemd/user/, podstawiając katalog repozytorium, ALLOWED_HOSTS
+# (zmienna TRACKER_HOST) i ścieżkę pixi; ręczne zmiany w kopii nadpisze przy następnym uruchomieniu.
 
 [Unit]
 Description=KONUZASTRO Tracker
 
 [Service]
-# .env.local (klucze AstroBin) jest szukany względem katalogu roboczego.
+# Opcjonalny .env.local jest szukany względem katalogu roboczego.
 WorkingDirectory=%h/Session-Planner
 ExecStart=/usr/bin/node --env-file-if-exists=.env.local server/index.ts
 # Tylko pętla lokalna: ruch z zewnątrz przychodzi przez cloudflared.

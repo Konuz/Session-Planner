@@ -21,7 +21,7 @@
    - [Bright and Dark Nebula Outlines](#4-bright-and-dark-nebula-outlines)
    - [All-Sky Photographic Surveys (HiPS)](#5-all-sky-photographic-surveys-hips)
    - [Astrometry, Field Stars, and Deep Catalogs (3D Observatory)](#6-astrometry-field-stars-and-deep-catalogs-3d-observatory)
-   - [Weather, Geocoding, Descriptions, and Photos](#7-weather-geocoding-descriptions-and-photos)
+   - [Weather, Geocoding, and Descriptions](#7-weather-geocoding-and-descriptions)
    - [Celestial Body Textures and Graphics](#8-celestial-body-textures-and-graphics)
 8. [Licensing](#licensing)
 
@@ -30,7 +30,7 @@
 ## Key Features
 
 * **Sky Dome (`Niebo`)** — stereographic projection (North up, East left) with WebGL2 stars, plate-solved user photos, and NSNS backgrounds (DR0.1 true color and DR0.2 continuum, OHS, and SHO). OHS and SHO support order-6 detail and share the same local tiles for fast switching. The dome also shows Milky Way contours, constellation lines and artwork, multi-level nebula outlines, target night tracks, Sun/Moon positions, and a custom horizon silhouette.
-* **Object Catalog (`Katalog`)** — virtualized search and filtering across **20,500+ DSOs**, including **2,924 planetary nebulae** with PN G designations and aliases. Filter by catalog, object type, constellation, magnitude, angular size, and nightly visibility. Entries show HiPS thumbnails, AstroBin gallery images, and Wikipedia summaries. The [planetary nebula audit](docs/audits/pncat.md) documents sources and identification corrections.
+* **Object Catalog (`Katalog`)** — virtualized search and filtering across **20,500+ DSOs**, including **2,924 planetary nebulae** with PN G designations and aliases. Filter by catalog, object type, constellation, magnitude, angular size, and nightly visibility. Entries show HiPS thumbnails, Wikipedia summaries, and AstroBin search links. The [planetary nebula audit](docs/audits/pncat.md) documents sources and identification corrections.
 * **Framing & Equipment (`Sprzęt`)** — telescope, camera, and reducer/flattener profiles with interactive sensor framing and rotation over a Web Worker HiPS mosaic (TAN gnomonic projection), plus compositing plate-solved user astrophotographs directly onto both the sky dome and the framing canvas.
 * **Altitude, Night Phases & Weather** — target altitude and Moon separation curves, automatic darkest-window detection (handling summer white nights, polar day, and polar night), meridian transit timing, and multi-model forecasts from Open-Meteo (Auto, ECMWF IFS, DWD ICON, NOAA GFS, UK Met Office, CMC GEM) and MET Norway with atmospheric seeing estimates ($C_n^2$ profiles or 250 hPa jet-stream wind).
 * **Session Planner (`Planer`)** — multi-target session ordering, automatic time-slot allocation (`autoSchedule`), a 7-night weather outlook, and exports as a CSV exposure list or a TXT night plan. A JSON backup of the whole app state (plan, locations, equipment sets, horizon, favorites, settings; no photos) can be saved and restored in the Equipment view.
@@ -91,12 +91,6 @@ Then open **http://127.0.0.1:4173**. The image bundles Node 24, Rust (`tracker-s
   # or inside Docker:
   docker compose run --rm tracker npm run setup:skyshot
   ```
-* **Enable AstroBin gallery photos:**
-  Copy `.env.example` to `.env.local` and fill in `ASTROBIN_API_KEY` and `ASTROBIN_API_SECRET`. Without them, thumbnails fall back automatically to DSS2.
-  ```bash
-  cp .env.example .env.local
-  ```
-  *(PowerShell: `Copy-Item .env.example .env.local`)*
 * **Manual ML distance regressor setup:**
   `npm run up` and Docker install the Pixi environment automatically when `pixi` is available. To install it manually:
   ```bash
@@ -108,7 +102,7 @@ Then open **http://127.0.0.1:4173**. The image bundles Node 24, Rust (`tracker-s
 
 ## Production Deployment
 
-For hosting on a server behind a domain name, run the Node.js server (`server/index.ts`) rather than static hosting or `npm run preview`—the server is required for `/api/photo/*`, `/api/astrobin-photo`, and `/api/hips/*`:
+For hosting on a server behind a domain name, run the Node.js server (`server/index.ts`) rather than static hosting or `npm run preview`—the server is required for `/api/photo/*` and `/api/hips/*`:
 
 ```bash
 npm ci
@@ -127,7 +121,6 @@ HOST=127.0.0.1 PORT=4173 ALLOWED_HOSTS=tracker.konuzastro.pl npm start
 * `HOST` — bind address (default `127.0.0.1`).
 * `PORT` — listen port (default `4173`).
 * `ALLOWED_HOSTS` — **required behind a domain name** (comma-separated, e.g., `ALLOWED_HOSTS=tracker.konuzastro.pl`). Requests whose `Host` header is not an IP literal, `localhost`, or in `ALLOWED_HOSTS` receive `403` to block DNS rebinding.
-* `ASTROBIN_API_KEY`, `ASTROBIN_API_SECRET` — server-only AstroBin credentials (never prefix with `VITE_`). Without them, `/api/astrobin-photo` returns `503` and the UI falls back to DSS2.
 * `HIPS_CACHE_DIR` — disk cache directory for NSNS tiles (default `scripts/.cache/hips-proxy`).
 * `SKYSHOT_BRIDGE`, `SKYSHOT_INDEX` — custom paths to the `tracker-skyshot` binary (`scripts/.cache/skyshot-build/release/tracker-skyshot` on Linux/macOS or `tracker-skyshot.exe` on Windows; ensure `chmod +x` if copied between Unix hosts) and astrometric index folder (default inside `scripts/.cache/`).
 * `REGRESSOR_DIR`, `PIXI` — custom path to `astro-regressor-main` and the `pixi` executable (disables ML distance estimation cleanly when absent). Under non-interactive Unix services (`systemd`, `cron`, `pm2`), `~/.pixi/bin` is usually absent from `PATH`, so set `PIXI=/home/<user>/.pixi/bin/pixi` on Linux or `PIXI=/Users/<user>/.pixi/bin/pixi` on macOS.
@@ -218,7 +211,7 @@ Further deployment notes (in Polish) are in [`docs/uruchomienie.md`](docs/urucho
   * `src/lib/` — domain math (ephemerides, night windows, projections, HEALPix/HiPS, seeing, catalog parser, plan export) and unit/integration tests (`*.test.ts`),
   * `src/workers/` — Web Workers (`visibility.worker.ts`, `hips.worker.ts`, `photoMask.worker.ts`),
   * `src/state/` — Zustand store (`store.ts`) and data hooks (`data.ts`).
-* `server/` — production HTTP server, NSNS HiPS proxy, AstroBin endpoint, Skyshot wrapper, SIMBAD/NED/Gaia loaders, and regressor queue.
+* `server/` — production HTTP server, NSNS HiPS proxy, Skyshot wrapper, SIMBAD/NED/Gaia loaders, and regressor queue.
 * `public/` — static files copied to `dist/` (`public/data/` catalog, stars, outlines, Milky Way map, constellation artwork, plus `public/icons/` and `public/textures/`).
 * `scripts/` — data rebuild pipeline (`build-data.ts` and helpers), `dist/` compressor, Rust `skyshot-bridge/`, Python `regressor/` wrapper, and local cache `scripts/.cache/`.
 * `astro-regressor-main/` — standalone ML distance estimation library and benchmarks by **Kacper Kania (`@kacperkan`)**.
@@ -326,9 +319,9 @@ OHS maps [O III], Hα, and [S II] to red, green, and blue, respectively. SHO swa
   * **Abell Galaxy Clusters (`ACO` / `ACOS`)** (`VII/110A`) — Abell, Corwin, Olowin (1989), *ApJS* 70, 1.
 * **Galaxy Redshift Spectra (`scripts/regressor/cut_distance.py`):** **SDSS SkyServer** via `astroquery.sdss` (**CC BY 4.0**).
 
-### 7. Weather, Geocoding, Descriptions, and Photos
+### 7. Weather, Geocoding, and Descriptions
 
-Queried dynamically by the client (`src/lib/services.ts`) or server (`server/astrobin.ts`):
+Queried dynamically by the client (`src/lib/services.ts`):
 
 | Service | Provider & Underlying Models | License / Terms of Use |
 | :--- | :--- | :--- |
@@ -336,7 +329,6 @@ Queried dynamically by the client (`src/lib/services.ts`) or server (`server/ast
 | **Alternative Forecast** (`api.met.no`) | **MET Norway** (Locationforecast 2.0) | **CC BY 4.0** / **NLOD 2.0** |
 | **Geocoding** (`geocoding-api.open-meteo.com`) | **Open-Meteo / GeoNames.org** | **CC BY 4.0** |
 | **Object Descriptions** (`pl.wikipedia.org`, `en.wikipedia.org`) | **Wikipedia REST API** (Wikimedia Foundation) | **CC BY-SA 4.0** |
-| **Author Gallery Photos** (`www.astrobin.com/api/v1/image/`) | **AstroBin API** (user `Konuz`) | Server-side API lookup; photo copyrights belong to **Michał Kania / KONUZASTRO** |
 
 ### 8. Celestial Body Textures and Graphics
 

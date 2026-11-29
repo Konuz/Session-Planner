@@ -3,19 +3,17 @@ import type { ViteDevServer } from 'vite'
 import { expect, it, vi } from 'vitest'
 import viteConfig from '../../vite.config'
 import { photoApi } from '../../server/photo'
-import { astrobinPhoto } from '../../server/astrobin'
 
 vi.mock('../../server/photo', () => ({ photoApi: vi.fn() }))
-vi.mock('../../server/astrobin', () => ({ astrobinPhoto: vi.fn() }))
 vi.mock('vite', async (original) => ({ ...await original<typeof import('vite')>(), loadEnv: () => ({}) }))
 
-it.each(['/api/photo', '/api/astrobin-photo'])('zwraca ogólny błąd 500 i loguje diagnostykę dla %s', async (path) => {
+it('zwraca ogólny błąd 500 i loguje diagnostykę dla /api/photo', async () => {
+  const path = '/api/photo'
   const failure = new Error('private/filesystem/secret-value')
   vi.mocked(photoApi).mockRejectedValue(failure)
-  vi.mocked(astrobinPhoto).mockRejectedValue(failure)
   if (typeof viteConfig !== 'function') throw new Error('Brak konfiguracji Vite')
   const config = await viteConfig({ command: 'serve', mode: 'test' })
-  const api = config.plugins?.find((plugin) => plugin && 'name' in plugin && plugin.name === 'astrobin-photo-api')
+  const api = config.plugins?.find((plugin) => plugin && 'name' in plugin && plugin.name === 'tracker-api')
   if (!api || !('configureServer' in api) || typeof api.configureServer !== 'function') throw new Error('Brak middleware API')
   const handlers = new Map<string, (req: IncomingMessage, res: ServerResponse) => void>()
   const log = vi.fn()

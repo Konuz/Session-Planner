@@ -97,7 +97,7 @@ export function ObjectDetails({ onClose }: { onClose: () => void }) {
       <div className="drawer-backdrop" onClick={onClose} />
       <aside className="drawer" role="dialog" aria-label={`Szczegóły ${o.id}`}>
         <div style={{ position: 'relative' }}>
-          <Thumb object={o} className="thumb" style={{ aspectRatio: '16 / 9' }} fovDeg={Math.min(4, Math.max(0.3, (Math.max(o.majArcmin, 3) * 2.6) / 60))} sizePx={560} followSkySurvey preferAstroBin />
+          <Thumb object={o} className="thumb" style={{ aspectRatio: '16 / 9' }} fovDeg={Math.min(4, Math.max(0.3, (Math.max(o.majArcmin, 3) * 2.6) / 60))} sizePx={560} followSkySurvey />
           <CloseButton onClick={onClose} style={{ position: 'absolute', top: 16, right: 16, zIndex: 4 }} />
         </div>
         <div style={{ padding: 22 }}>
@@ -160,7 +160,7 @@ export function ObjectDetails({ onClose }: { onClose: () => void }) {
             <a href={aladin} target="_blank" rel="noopener noreferrer">Aladin Lite <ExternalLink size={11} /></a>
           </div>
           <p className="faint" style={{ fontSize: 11, marginTop: 18 }}>
-            Dane: OpenNGC (CC BY-SA 4.0), kontury mgławic: OpenNGC outlines (CC BY-SA 4.0, obrysy na DSS2 w Aladin, CDS), mgławic ciemnych: mapy Planck 857 GHz (ESA, NASA SkyView) dopasowane SAM 3 (Meta) do zdjęć z AstroBin, katalogi VizieR/CDS, odległości i artykuły: Wikidata (CC0), opisy: Wikipedia (CC BY-SA), zdjęcia: AstroBin API użytkownika Konuz lub kafelki HiPS (ESA ESASky, MAST/STScI): Digitized Sky Survey (STScI/NASA; Palomar Observatory/Caltech, UK Schmidt Telescope/AAO).
+            Dane: OpenNGC (CC BY-SA 4.0), kontury mgławic: OpenNGC outlines (CC BY-SA 4.0, obrysy na DSS2 w Aladin, CDS), mgławic ciemnych: mapy Planck 857 GHz (ESA, NASA SkyView) dopasowane SAM 3 (Meta) do zdjęć z AstroBin, katalogi VizieR/CDS, odległości i artykuły: Wikidata (CC0), opisy: Wikipedia (CC BY-SA), zdjęcia: kafelki HiPS (ESA ESASky, MAST/STScI): Digitized Sky Survey (STScI/NASA; Palomar Observatory/Caltech, UK Schmidt Telescope/AAO).
           </p>
         </div>
       </aside>
