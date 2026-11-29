@@ -191,7 +191,8 @@ export function polyline(ctx: CanvasRenderingContext2D, pts: Pt[], size: { w: nu
   }
 }
 
-export interface GridLabel { kind: 'ra' | 'dec'; text: string; pts: Pt[] }
+/** Linia główna siatki do podpisania: punkty na ekranie płasko (x, y), NaN za obserwatorem. */
+export interface GridLabel { kind: 'ra' | 'dec'; text: string; xy: Float64Array }
 
 /** Siatka RA/Dec (J2000) z krokiem od skali widoku; zwraca podpisy linii głównych do rozmieszczenia nad ziemią. */
 export function drawEquatorialGrid(ctx: CanvasRenderingContext2D, proj: Projector, size: { w: number; h: number }): GridLabel[] {
@@ -205,6 +206,9 @@ export function drawEquatorialGrid(ctx: CanvasRenderingContext2D, proj: Projecto
     edgeDeg: angleAt(Math.min(size.w, size.h) / 2),
     pxPerDeg: proj.scale * DEG,
   })
+  // Rzut jak proj.eq i ścieżka jak polyline, ale bez tablic na każdy punkt (kilka tysięcy punktów co klatkę).
+  const s2 = 2 * proj.scale, { cx, cy } = proj
+  const maxJump = Math.max(size.w, size.h) * 0.6
   const labels: GridLabel[] = []
   for (const major of [false, true]) {
     ctx.lineWidth = major ? 1 : 0.6
@@ -212,9 +216,28 @@ export function drawEquatorialGrid(ctx: CanvasRenderingContext2D, proj: Projecto
     ctx.beginPath()
     for (const line of lines) {
       if (line.major !== major) continue
-      const pts = line.points.map((p) => proj.eq(p))
-      polyline(ctx, pts, size)
-      if (major) labels.push({ kind: line.kind, text: line.label, pts })
+      const { xyz } = line
+      const n = xyz.length / 3
+      const xy = major ? new Float64Array(n * 2) : null
+      let px = NaN, py = NaN
+      for (let i = 0; i < n; i++) {
+        const x = xyz[i * 3], y = xyz[i * 3 + 1], z = xyz[i * 3 + 2]
+        const d = 1 + m[6] * x + m[7] * y + m[8] * z
+        let sx = NaN, sy = NaN
+        if (d >= 1e-3) {
+          sx = cx + (s2 * (m[0] * x + m[1] * y + m[2] * z)) / d
+          sy = cy - (s2 * (m[3] * x + m[4] * y + m[5] * z)) / d
+          if (!Number.isNaN(px) && Math.hypot(sx - px, sy - py) < maxJump) ctx.lineTo(sx, sy)
+          else ctx.moveTo(sx, sy)
+        }
+        px = sx
+        py = sy
+        if (xy) {
+          xy[i * 2] = sx
+          xy[i * 2 + 1] = sy
+        }
+      }
+      if (xy) labels.push({ kind: line.kind, text: line.label, xy })
     }
     ctx.stroke()
   }
@@ -227,22 +250,29 @@ export function drawEquatorialGrid(ctx: CanvasRenderingContext2D, proj: Projecto
  */
 export function drawGridLabels(ctx: CanvasRenderingContext2D, labels: GridLabel[], size: { w: number; h: number }) {
   const placed: [number, number, number, number][] = []
-  const visible = (p: Pt): p is [number, number] =>
-    !!p && p[0] >= 4 && p[0] <= size.w - 4 && p[1] >= 4 && p[1] <= size.h - 4 && !overlapsGround(p[0] - 1, p[1] - 1, p[0] + 1, p[1] + 1)
-  for (const { kind, text, pts } of labels) {
+  const visible = (x: number, y: number) =>
+    !Number.isNaN(x) && x >= 4 && x <= size.w - 4 && y >= 4 && y <= size.h - 4 && !groundAt(x, y)
+  for (const { kind, text, xy } of labels) {
     const tw = ctx.measureText(text).width
     const [tx, ty] = kind === 'dec' ? [0, size.h / 2] : [size.w / 2, size.h]
-    const shown = pts.map(visible)
-    const byDistance = (list: [number, number][]) => list.map((p) => ({ p, d: Math.hypot(p[0] - tx, p[1] - ty) })).sort((a, b) => a.d - b.d).map((c) => c.p)
-    const exits: [number, number][] = []
-    const rest: [number, number][] = []
-    pts.forEach((p, i) => {
-      if (!shown[i]) return
-      rest.push(p!)
-      if ((i > 0 && !shown[i - 1]) || (i < pts.length - 1 && !shown[i + 1])) exits.push(p!)
-    })
+    const n = xy.length / 2
+    const shown = new Uint8Array(n)
+    for (let i = 0; i < n; i++) shown[i] = visible(xy[i * 2], xy[i * 2 + 1]) ? 1 : 0
+    // Indeksy punktów od najbliższego punktu docelowego.
+    const byDistance = (list: number[]) => list
+      .map((i) => ({ i, d: Math.hypot(xy[i * 2] - tx, xy[i * 2 + 1] - ty) }))
+      .sort((a, b) => a.d - b.d)
+      .map((c) => c.i)
+    const exits: number[] = []
+    for (let i = 0; i < n; i++) if (shown[i] && ((i > 0 && !shown[i - 1]) || (i < n - 1 && !shown[i + 1]))) exits.push(i)
+    const rest = () => {
+      const all: number[] = []
+      for (let i = 0; i < n; i++) if (shown[i]) all.push(i)
+      return all
+    }
     // Podpis nad punktem z prawej, pod nim, potem z lewej (przy horyzoncie od strony nieba).
-    const fits = ([x, y]: [number, number]) => {
+    const fits = (i: number) => {
+      const x = xy[i * 2], y = xy[i * 2 + 1]
       for (const [ox, oy] of [[4, -4], [4, 13], [-4 - tw, -4], [-4 - tw, 13]]) {
         const box: [number, number, number, number] = [x + ox - 2, y + oy - 12, x + ox + tw + 3, y + oy + 3]
         if (box[0] < 4 || box[2] > size.w - 4 || box[1] < 4 || box[3] > size.h - 4) continue
@@ -256,7 +286,7 @@ export function drawGridLabels(ctx: CanvasRenderingContext2D, labels: GridLabel[
       return false
     }
     // Południki zbiegają się w biegunie: bez miejsca przy wyjściu z kadru zostają bez podpisu.
-    byDistance(exits).some(fits) || (kind === 'dec' && byDistance(rest).some(fits))
+    byDistance(exits).some(fits) || (kind === 'dec' && byDistance(rest()).some(fits))
   }
 }
 
@@ -297,6 +327,14 @@ export function overlapsGround(x0: number, y0: number, x1: number, y1: number): 
   const j1 = Math.min(groundCanvas.height - 1, Math.ceil(y1 / GROUND_STEP) + 1)
   for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) if (groundPixels[(j * mw + i) * 4 + 3] > 0) return true
   return false
+}
+
+/** Czy punkt ekranu leży na ziemi (komórka maski ziemi z ostatniego rysowania); bez maski — tak. */
+export function groundAt(x: number, y: number): boolean {
+  if (!groundCanvas || !groundPixels) return true
+  const i = Math.floor(x / GROUND_STEP), j = Math.floor(y / GROUND_STEP)
+  if (i < 0 || j < 0 || i >= groundCanvas.width || j >= groundCanvas.height) return false
+  return groundPixels[(j * groundCanvas.width + i) * 4 + 3] > 0
 }
 
 export function drawGround(ctx: CanvasRenderingContext2D, proj: Projector, horizon: readonly HorizonPoint[], w: number, h: number, fovDeg: number, radius: number) {

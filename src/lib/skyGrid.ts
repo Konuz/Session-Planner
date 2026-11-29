@@ -1,5 +1,5 @@
 // Siatka RA/Dec (J2000) na kopule: krok od skali widoku, linie tylko w widocznym obszarze.
-import { DEG, unitVector, type Vec3 } from './astro'
+import { DEG } from './astro'
 
 export interface GridSteps {
   /** Krok linii głównych (z podpisami). */
@@ -58,8 +58,8 @@ export interface GridLine {
   major: boolean
   /** Podpis linii głównej; pusty dla pośredniej. */
   label: string
-  /** Punkty linii jako wektory J2000. */
-  points: Vec3[]
+  /** Punkty linii jako wektory J2000, płasko: x, y, z kolejnych punktów (jedna tablica na linię, liczona co klatkę). */
+  xyz: Float64Array
 }
 
 const MAX_POINTS = 720
@@ -71,10 +71,37 @@ function multiples(lo: number, hi: number, step: number): number[] {
   return out
 }
 
-/** Punkty od `from` do `to` co najwyżej co `stepDeg` (oba końce włącznie). */
-function samples(from: number, to: number, stepDeg: number, minPoints: number): number[] {
-  const n = Math.min(MAX_POINTS, Math.max(minPoints, Math.ceil((to - from) / stepDeg)))
-  return Array.from({ length: n + 1 }, (_, i) => from + ((to - from) * i) / n)
+/** Liczba odcinków od `from` do `to` co najwyżej co `stepDeg`. */
+const segments = (from: number, to: number, stepDeg: number, minPoints: number) =>
+  Math.min(MAX_POINTS, Math.max(minPoints, Math.ceil((to - from) / stepDeg)))
+
+/** Krąg Dec `decDeg` od RA `from` do `to` (oba końce włącznie): sinus i cosinus Dec raz na linię. */
+function decCircle(decDeg: number, from: number, to: number, stepDeg: number, minPoints: number): Float64Array {
+  const n = segments(from, to, stepDeg, minPoints)
+  const cd = Math.cos(decDeg * DEG), sd = Math.sin(decDeg * DEG)
+  const out = new Float64Array((n + 1) * 3)
+  for (let i = 0; i <= n; i++) {
+    const r = (from + ((to - from) * i) / n) * DEG
+    out[i * 3] = cd * Math.cos(r)
+    out[i * 3 + 1] = cd * Math.sin(r)
+    out[i * 3 + 2] = sd
+  }
+  return out
+}
+
+/** Południk `raDeg` od Dec `from` do `to` (oba końce włącznie): sinus i cosinus RA raz na linię. */
+function meridian(raDeg: number, from: number, to: number, stepDeg: number): Float64Array {
+  const n = segments(from, to, stepDeg, 1)
+  const cr = Math.cos(raDeg * DEG), sr = Math.sin(raDeg * DEG)
+  const out = new Float64Array((n + 1) * 3)
+  for (let i = 0; i <= n; i++) {
+    const d = (from + ((to - from) * i) / n) * DEG
+    const cd = Math.cos(d)
+    out[i * 3] = cd * cr
+    out[i * 3 + 1] = cd * sr
+    out[i * 3 + 2] = Math.sin(d)
+  }
+  return out
 }
 
 /**
@@ -104,8 +131,8 @@ export function equatorialGrid(view: { raDeg: number; decDeg: number; cornerDeg:
     const d = v / 3600
     const isMajor = v % dec.major === 0
     const cos = Math.max(Math.cos(d * DEG), 1e-6)
-    const points = samples(raLo, raHi, sampleDeg / cos, fullRa ? 24 : 1).map((r) => unitVector(r, d))
-    ;(isMajor ? major : minor).push({ kind: 'dec', major: isMajor, label: isMajor ? gridDecLabel(v, dec.major) : '', points })
+    const xyz = decCircle(d, raLo, raHi, sampleDeg / cos, fullRa ? 24 : 1)
+    ;(isMajor ? major : minor).push({ kind: 'dec', major: isMajor, label: isMajor ? gridDecLabel(v, dec.major) : '', xyz })
   }
 
   const raValues = fullRa ? multiples(0, 86400 - ra.minor, ra.minor) : multiples(raLo * 240, raHi * 240, ra.minor)
@@ -124,8 +151,8 @@ export function equatorialGrid(view: { raDeg: number; decDeg: number; cornerDeg:
       hi = Math.min(hi, limit)
       if (hi <= lo) continue
     }
-    const points = samples(lo, hi, sampleDeg, 1).map((d) => unitVector(t / 240, d))
-    ;(isMajor ? major : minor).push({ kind: 'ra', major: isMajor, label: isMajor ? gridRaLabel(t, ra.major) : '', points })
+    const xyz = meridian(t / 240, lo, hi, sampleDeg)
+    ;(isMajor ? major : minor).push({ kind: 'ra', major: isMajor, label: isMajor ? gridRaLabel(t, ra.major) : '', xyz })
   }
   return [...minor, ...major]
 }

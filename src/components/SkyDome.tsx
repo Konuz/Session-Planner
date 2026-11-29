@@ -516,7 +516,9 @@ export function SkyDome({ playing = false }: Props) {
       }
     }
     // Siatka RA/Dec: warstwa w każdym widoku, a w widoku biegunowym zamiast siatki wysokości.
+    const gridStart = perfNow()
     const eqLabels = isPolarDome || showEqGrid ? drawEquatorialGrid(uctx, proj, size) : null
+    if (eqLabels) measureSince('dome:eqGrid', gridStart)
     if (eqLabels) drawPoleMarker(uctx, proj, site.latDeg)
     // Południk (N–zenit–S) przerywaną linią.
     uctx.setLineDash([3, 6])
@@ -989,7 +991,11 @@ export function SkyDome({ playing = false }: Props) {
       ctx.lineWidth = 2.5
       ctx.strokeStyle = 'rgba(2, 5, 13, 0.75)'
       ctx.fillStyle = 'rgba(180, 205, 235, 0.78)'
-      if (eqLabels) drawGridLabels(ctx, eqLabels, size)
+      if (eqLabels) {
+        const labelsStart = perfNow()
+        drawGridLabels(ctx, eqLabels, size)
+        measureSince('dome:eqGridLabels', labelsStart)
+      }
       if (!isPolarDome) for (const alt of [0, 20, 40, 60, 80]) {
         let p: [number, number] | null = null
         if (fullDome) {

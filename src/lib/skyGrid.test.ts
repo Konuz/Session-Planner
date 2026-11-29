@@ -6,6 +6,7 @@ import { decSteps, equatorialGrid, gridDecLabel, gridRaLabel, raSteps } from './
 const pxPerDeg = (fovDeg: number) => (432 / (2 * Math.tan((fovDeg / 4) * DEG))) * DEG
 const angle = (a: number[], b: number[]) => Math.acos(Math.min(1, a[0] * b[0] + a[1] * b[1] + a[2] * b[2])) / DEG
 const decOf = (v: number[]) => Math.asin(v[2]) / DEG
+const pointsOf = (l: { xyz: Float64Array }) => Array.from({ length: l.xyz.length / 3 }, (_, i) => [l.xyz[i * 3], l.xyz[i * 3 + 1], l.xyz[i * 3 + 2]])
 
 describe('krok siatki Dec od skali widoku', () => {
   it('na całej kopule główne co 20°, pośrednie co 10°', () => {
@@ -65,7 +66,7 @@ describe('linie siatki w widocznym obszarze', () => {
     expect(lines.length).toBeLessThan(150)
     const c = [Math.cos(center.decDeg * DEG) * Math.cos(center.raDeg * DEG), Math.cos(center.decDeg * DEG) * Math.sin(center.raDeg * DEG), Math.sin(center.decDeg * DEG)]
     // Linie Dec przecinają kadr: punkt najbliższy środka leży w promieniu narożnika.
-    for (const l of decs) expect(Math.min(...l.points.map((p) => angle(p, c)))).toBeLessThanOrEqual(cornerDeg + 1e-6)
+    for (const l of decs) expect(Math.min(...pointsOf(l).map((p) => angle(p, c)))).toBeLessThanOrEqual(cornerDeg + 1e-6)
     expect(lines.filter((l) => !l.major).every((l) => l.label === '')).toBe(true)
   })
 
@@ -74,8 +75,8 @@ describe('linie siatki w widocznym obszarze', () => {
     const ra = lines.filter((l) => l.kind === 'ra')
     const majors = ra.filter((l) => l.major)
     expect(majors).toHaveLength(24)
-    expect(Math.max(...majors.flatMap((l) => l.points.map(decOf)))).toBeCloseTo(90, 5)
-    const minorTop = Math.max(...ra.filter((l) => !l.major).flatMap((l) => l.points.map(decOf)))
+    expect(Math.max(...majors.flatMap((l) => pointsOf(l).map(decOf)))).toBeCloseTo(90, 5)
+    const minorTop = Math.max(...ra.filter((l) => !l.major).flatMap((l) => pointsOf(l).map(decOf)))
     expect(minorTop).toBeLessThan(90)
     expect(minorTop).toBeGreaterThan(88)
   })
@@ -83,7 +84,7 @@ describe('linie siatki w widocznym obszarze', () => {
   it('pośrednie południki kończą się na głównej linii Dec, nie w pustym miejscu (telefon, pole 41°, Smok)', () => {
     const view = { raDeg: 266.03, decDeg: 48.87, cornerDeg: 36.2, edgeDeg: 22.66, pxPerDeg: 8.06 }
     const decHi = view.decDeg + view.cornerDeg
-    const minorTops = equatorialGrid(view).filter((l) => l.kind === 'ra' && !l.major).map((l) => Math.max(...l.points.map(decOf)))
+    const minorTops = equatorialGrid(view).filter((l) => l.kind === 'ra' && !l.major).map((l) => Math.max(...pointsOf(l).map(decOf)))
     expect(minorTops.length).toBeGreaterThan(0)
     for (const top of minorTops) {
       const onLine = Math.abs(top / 10 - Math.round(top / 10)) < 1e-6
@@ -94,7 +95,7 @@ describe('linie siatki w widocznym obszarze', () => {
   it('pośrednie południki sięgają krawędzi kadru, gdy kadr nie dochodzi do bieguna (telefon, pole ok. 40°, Cefeusz)', () => {
     const view = { raDeg: 337.5, decDeg: 45, cornerDeg: 28.6, edgeDeg: 19.2, pxPerDeg: 8.5 }
     const decHi = view.decDeg + view.cornerDeg
-    const minorTops = equatorialGrid(view).filter((l) => l.kind === 'ra' && !l.major).map((l) => Math.max(...l.points.map(decOf)))
+    const minorTops = equatorialGrid(view).filter((l) => l.kind === 'ra' && !l.major).map((l) => Math.max(...pointsOf(l).map(decOf)))
     expect(minorTops.length).toBeGreaterThan(0)
     for (const top of minorTops) expect(top).toBeCloseTo(decHi, 6)
   })
