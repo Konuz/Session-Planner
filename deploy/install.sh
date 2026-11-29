@@ -8,7 +8,7 @@
 #   CF_TUNNEL_TOKEN  token tunelu z panelu Cloudflare do instalacji usługi cloudflared; bez niego skrypt pyta
 #                    o token, jeśli usługi jeszcze nie ma (zmienna wpisana w wierszu poleceń trafia do historii)
 #
-# Dane spoza git (kopię NSNS i indeks Skyshota) przenosi się ręcznie; skrypt tylko sprawdza, czy są.
+# Brakującą kopię NSNS i indeks Skyshota (ok. 5,1 GB) skrypt pobiera z wydania v0.1.0 na GitHubie.
 
 set -euo pipefail
 
@@ -25,6 +25,58 @@ find_pixi() {
   return 1
 }
 http_code() { curl -s -m 15 -o /dev/null -w '%{http_code}' "$@" || true; }
+
+# Dane z wydania v0.1.0: rozmiary i SHA-256 z API GitHuba (pole digest zasobów).
+RELEASE_URL=https://github.com/Konuz/Session-Planner/releases/download/v0.1.0
+DOWNLOADS=scripts/.cache/release-download
+declare -A ASSET_SIZE=(
+  [hips-proxy-nsns-tc8.tar]=924541440
+  [hips-proxy-nsns-rgb8.tar]=632866816
+  [hips-proxy-nsns-ohs8-part1.tar]=1453854720
+  [hips-proxy-nsns-ohs8-part2.tar]=1561169920
+  [skyshot-data.tar]=882988544
+)
+declare -A ASSET_SHA=(
+  [hips-proxy-nsns-tc8.tar]=47d5981498b95059fcc416d872ebb2fb6fba1ad26e3c3e23255af2b5e735001c
+  [hips-proxy-nsns-rgb8.tar]=5b835ad1ff58f8d71f0532fde06f82e6cff21fe8db95c7e8ccd061a0c32f38a9
+  [hips-proxy-nsns-ohs8-part1.tar]=992d9613e1bc84c6997ef202225dbae2a1bebc20db7789da0fdaccd0f234622e
+  [hips-proxy-nsns-ohs8-part2.tar]=e7558c17cdce53d9f49039df261b6072fad163558df1ca354b2bf573e51b9243
+  [skyshot-data.tar]=3676a975eaf3ad1a3a7c497faa32cf4942abe2d13d498f3c6f24ddcddeba26c6
+)
+# Katalog docelowy w scripts/.cache → archiwa wydania, rozpakowywane w tej kolejności.
+release_assets() {
+  case $1 in
+    skyshot-data) echo skyshot-data.tar ;;
+    hips-proxy/nsns-ohs8) echo hips-proxy-nsns-ohs8-part1.tar hips-proxy-nsns-ohs8-part2.tar ;;
+    hips-proxy/*) echo "hips-proxy-${1#hips-proxy/}.tar" ;;
+  esac
+}
+# Pobiera archiwum (przerwane pobieranie wznawia) i sprawdza jego SHA-256.
+fetch_asset() {
+  local name=$1 file=$DOWNLOADS/$1
+  if [[ $(stat -c %s "$file" 2>/dev/null || echo 0) -ne ${ASSET_SIZE[$name]} ]]; then
+    info "Pobieranie $name ($(( ASSET_SIZE[$name] / 1000000 )) MB)…"
+    curl -fL -C - --retry 3 -o "$file" "$RELEASE_URL/$name" \
+      || die "nie udało się pobrać $name; ponowne uruchomienie skryptu wznowi pobieranie."
+  fi
+  [[ $(sha256sum "$file" | cut -d' ' -f1) == "${ASSET_SHA[$name]}" ]] \
+    || { rm -f "$file"; die "suma SHA-256 $name się nie zgadza; plik usunięty, uruchom skrypt ponownie."; }
+}
+# Rozpakowuje archiwa do katalogu tymczasowego obok celu i dopiero na końcu go podmienia: archiwa NSNS mają
+# mirror-complete.json na początku, więc przerwane rozpakowanie w miejscu wyglądałoby na pełną kopię.
+install_release_dir() {
+  local target=scripts/.cache/$1 staging name
+  rm -rf "$(dirname "$target")"/.rozpakowanie-*
+  staging=$(mktemp -d "$(dirname "$target")/.rozpakowanie-XXXXXX")
+  for name in $(release_assets "$1"); do
+    fetch_asset "$name"
+    tar -xf "$DOWNLOADS/$name" -C "$staging"
+    rm -f "$DOWNLOADS/$name"
+  done
+  rm -rf "$target"
+  mv "$staging/$(basename "$target")" "$target"
+  rmdir "$staging"
+}
 
 # Całość w funkcji: bash czyta plik w trakcie wykonania, a git pull może go podmienić.
 main() {
@@ -45,20 +97,30 @@ main() {
   npm ci
   node -e "import('sharp').then(() => console.log('sharp: OK'))"
 
-  step 'Dane spoza repozytorium'
-  local survey
-  for survey in nsns-tc8 nsns-rgb8 nsns-ohs8; do
-    [[ -f scripts/.cache/hips-proxy/$survey/mirror-complete.json ]] \
-      || warn "brak pełnej kopii $survey w scripts/.cache/hips-proxy: kafelki będą pobierane z serwera autora NSNS."
+  step 'Dane z wydania (kopia NSNS i indeks Skyshota)'
+  local dir name missing=() need=0 largest=0 free
+  mkdir -p "$DOWNLOADS" scripts/.cache/hips-proxy
+  for dir in hips-proxy/nsns-tc8 hips-proxy/nsns-rgb8 hips-proxy/nsns-ohs8; do
+    [[ -f scripts/.cache/$dir/mirror-complete.json ]] || missing+=("$dir")
   done
+  [[ -d scripts/.cache/skyshot-data/index ]] || missing+=(skyshot-data)
+  if (( ${#missing[@]} == 0 )); then
+    info 'Kopia NSNS i indeks Skyshota są na miejscu.'
+  else
+    # Szczyt zajętości: wszystkie rozpakowane dane plus największe archiwum przed jego usunięciem.
+    for dir in "${missing[@]}"; do
+      for name in $(release_assets "$dir"); do
+        (( need += ASSET_SIZE[$name], largest = ASSET_SIZE[$name] > largest ? ASSET_SIZE[$name] : largest ))
+      done
+    done
+    free=$(df --output=avail -B1 scripts/.cache | tail -1)
+    (( free > need + largest )) \
+      || die "za mało miejsca na dysku: potrzeba ok. $(( (need + largest) / 1000000000 + 1 )) GB, wolne $(( free / 1000000000 )) GB."
+    for dir in "${missing[@]}"; do install_release_dir "$dir"; done
+  fi
 
   step 'Skyshot'
-  if [[ -d scripts/.cache/skyshot-data/index ]]; then
-    npm run setup:skyshot
-  else
-    warn 'brak indeksu scripts/.cache/skyshot-data: rozwiązywanie zdjęć będzie niedostępne. Buduję tylko most.'
-    node scripts/setup-skyshot.mjs --bridge-only
-  fi
+  npm run setup:skyshot
 
   step 'Regresor'
   if pixi=$(find_pixi); then

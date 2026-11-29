@@ -26,7 +26,7 @@ W przeglądarce obrazy HiPS trafiają do ograniczonego magazynu Cache Storage (1
 
 Przykład: laptop z CachyOS (Arch Linux) pod adresem `tracker.konuzastro.pl`. DNS domeny `konuzastro.pl` obsługuje Cloudflare (serwery nazw `*.ns.cloudflare.com`), więc rekordy zmienia się w panelu Cloudflare, nie u rejestratora. Cloudflare Tunnel łączy serwer z Cloudflare od środka: nie są potrzebne publiczny adres IP, przekierowanie portów ani DDNS, a HTTPS zapewnia certyfikat Cloudflare dla `*.konuzastro.pl`. HTTPS jest konieczny: bez niego przeglądarka wyłącza service worker, Cache Storage, Web Locks i geolokalizację.
 
-Ręcznie robi się trzy rzeczy: klon repozytorium z danymi spoza git, jednorazową konfigurację w panelu Cloudflare i uruchomienie skryptu [`deploy/install.sh`](../deploy/install.sh). Resztę, także późniejsze aktualizacje, wykonuje skrypt.
+Ręcznie robi się trzy rzeczy: klon repozytorium, jednorazową konfigurację w panelu Cloudflare i uruchomienie skryptu [`deploy/install.sh`](../deploy/install.sh). Resztę, także pobranie danych i późniejsze aktualizacje, wykonuje skrypt.
 
 ### 1. Kod i dane spoza repozytorium
 
@@ -34,7 +34,7 @@ Ręcznie robi się trzy rzeczy: klon repozytorium z danymi spoza git, jednorazow
 git clone https://github.com/Konuz/Session-Planner.git ~/Session-Planner
 ```
 
-Katalog `scripts/.cache` nie jest w git. Na serwer trzeba przenieść `scripts/.cache/hips-proxy` (pełna kopia NSNS, ok. 4,2 GB; zamiast niej można rozpakować archiwa z wydania v0.1.0, jak wyżej), i `scripts/.cache/skyshot-data` (indeks Skyshota, ok. 0,8 GB). Z Windows najprościej jednym archiwum przez SSH (na serwerze najpierw `sudo systemctl enable --now sshd`), uruchamiając polecenia w katalogu repozytorium:
+Katalog `scripts/.cache` nie jest w git. Brakującą kopię NSNS i indeks Skyshota skrypt pobiera z wydania v0.1.0 (ok. 5,1 GB, sumy SHA-256 wpisane w skrypt, przerwane pobieranie wznawia przy ponownym uruchomieniu). Zamiast pobierania można przenieść `scripts/.cache/hips-proxy` (pełna kopia NSNS, ok. 4,2 GB; zamiast niej można rozpakować archiwa z wydania v0.1.0, jak wyżej), i `scripts/.cache/skyshot-data` (indeks Skyshota, ok. 0,8 GB). Z Windows najprościej jednym archiwum przez SSH (na serwerze najpierw `sudo systemctl enable --now sshd`), uruchamiając polecenia w katalogu repozytorium:
 
 ```powershell
 tar -cf $env:TEMP\tracker-cache.tar -C scripts\.cache hips-proxy skyshot-data
@@ -66,7 +66,7 @@ cd ~/Session-Planner
 bash deploy/install.sh
 ```
 
-Skrypt uruchamia się z własnego konta (o hasło `sudo` pyta sam) i przez `bash`, także gdy domyślną powłoką jest fish. Kolejno: instaluje brakujące pakiety (`nodejs-lts-krypton`, jeśli nie ma Node.js ≥ 24, `npm`, `base-devel`, `rust`, jeśli nie ma `cargo`, `cloudflared`, `curl`), wykonuje `git pull --ff-only` i `npm ci` ze sprawdzeniem `sharp`, ostrzega o brakującej kopii NSNS, kompiluje most Skyshota dla Linuksa, instaluje środowisko regresora (gdy jest pixi, https://pixi.sh), buduje `dist/`, instaluje i restartuje usługę użytkownika [`konuzastro-tracker`](../deploy/konuzastro-tracker.service) (z bieżącym katalogiem repozytorium, `ALLOWED_HOSTS` i ścieżką pixi) z `loginctl enable-linger`, ustawia ignorowanie zamknięcia pokrywy (`/etc/systemd/logind.conf.d/50-konuzastro-lid.conf`, działa po ponownym uruchomieniu systemu), instaluje usługę `cloudflared` (o token pyta, dopóki tej usługi nie ma; `cloudflared` zapisuje go w swoim pliku usługi), a na końcu sprawdza odpowiedź aplikacji, astrometrię, regresor i adres publiczny. Inną nazwę publiczną ustawia zmienna `TRACKER_HOST`, a token bez pytania zmienna `CF_TUNNEL_TOKEN` (wpisana w wierszu poleceń trafia jednak do historii powłoki).
+Skrypt uruchamia się z własnego konta (o hasło `sudo` pyta sam) i przez `bash`, także gdy domyślną powłoką jest fish. Kolejno: instaluje brakujące pakiety (`nodejs-lts-krypton`, jeśli nie ma Node.js ≥ 24, `npm`, `base-devel`, `rust`, jeśli nie ma `cargo`, `cloudflared`, `curl`), wykonuje `git pull --ff-only` i `npm ci` ze sprawdzeniem `sharp`, pobiera z wydania brakujące dane (po sprawdzeniu wolnego miejsca; rozpakowuje do katalogu tymczasowego i podmienia dopiero gotowy), kompiluje most Skyshota dla Linuksa, instaluje środowisko regresora (gdy jest pixi, https://pixi.sh), buduje `dist/`, instaluje i restartuje usługę użytkownika [`konuzastro-tracker`](../deploy/konuzastro-tracker.service) (z bieżącym katalogiem repozytorium, `ALLOWED_HOSTS` i ścieżką pixi) z `loginctl enable-linger`, ustawia ignorowanie zamknięcia pokrywy (`/etc/systemd/logind.conf.d/50-konuzastro-lid.conf`, działa po ponownym uruchomieniu systemu), instaluje usługę `cloudflared` (o token pyta, dopóki tej usługi nie ma; `cloudflared` zapisuje go w swoim pliku usługi), a na końcu sprawdza odpowiedź aplikacji, astrometrię, regresor i adres publiczny. Inną nazwę publiczną ustawia zmienna `TRACKER_HOST`, a token bez pytania zmienna `CF_TUNNEL_TOKEN` (wpisana w wierszu poleceń trafia jednak do historii powłoki).
 
 Log aplikacji: `journalctl --user -u konuzastro-tracker -f`. Zamknięcie pokrywy trzeba też wyłączyć w ustawieniach zasilania pulpitu, a przy stale podłączonym zasilaczu warto ograniczyć ładowanie baterii, np. przez TLP.
 
