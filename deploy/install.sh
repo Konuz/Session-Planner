@@ -90,6 +90,7 @@ main() {
   local pkgs=(npm git base-devel cloudflared curl)
   node_ok || pkgs+=(nodejs-lts-krypton)
   command -v cargo >/dev/null || pkgs+=(rust)
+  find_pixi >/dev/null || pkgs+=(pixi)   # regresor odległości (pakiet w repozytorium extra)
   sudo pacman -S --needed "${pkgs[@]}" || die 'pacman nie zainstalował pakietów. Zaktualizuj system (sudo pacman -Syu) i uruchom skrypt ponownie.'
 
   step 'Kod i zależności'
