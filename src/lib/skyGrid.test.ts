@@ -91,6 +91,14 @@ describe('linie siatki w widocznym obszarze', () => {
     }
   })
 
+  it('pośrednie południki sięgają krawędzi kadru, gdy kadr nie dochodzi do bieguna (telefon, pole ok. 40°, Cefeusz)', () => {
+    const view = { raDeg: 337.5, decDeg: 45, cornerDeg: 28.6, edgeDeg: 19.2, pxPerDeg: 8.5 }
+    const decHi = view.decDeg + view.cornerDeg
+    const minorTops = equatorialGrid(view).filter((l) => l.kind === 'ra' && !l.major).map((l) => Math.max(...l.points.map(decOf)))
+    expect(minorTops.length).toBeGreaterThan(0)
+    for (const top of minorTops) expect(top).toBeCloseTo(decHi, 6)
+  })
+
   it('na całej kopule Dec od −80° do +80° bez biegunów', () => {
     const lines = equatorialGrid({ raDeg: 100, decDeg: 52, cornerDeg: 131, edgeDeg: 94, pxPerDeg: pxPerDeg(184) })
     const majorDecs = lines.filter((l) => l.kind === 'dec' && l.major).map((l) => l.label)

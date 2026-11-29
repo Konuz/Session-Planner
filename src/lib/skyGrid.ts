@@ -11,6 +11,8 @@ export interface GridSteps {
 /** Najmniejszy odstęp linii głównych i pośrednich na ekranie [px]. */
 export const MAJOR_PX = 80
 export const MINOR_PX = 20
+/** Odstęp, poniżej którego pośrednie południki przy biegunie zlewają się i kończą. */
+export const MERIDIAN_END_PX = 8
 
 // Kroki Dec w sekundach łuku: 20°, 10°, 5°, 2°, 1°, 30′, 20′, 10′, 5′, 2′, 1′.
 const DEC_LADDER = [72000, 36000, 18000, 7200, 3600, 1800, 1200, 600, 300, 120, 60]
@@ -112,9 +114,9 @@ export function equatorialGrid(view: { raDeg: number; decDeg: number; cornerDeg:
     const isMajor = t % ra.major === 0
     let lo = decLo, hi = decHi
     if (!isMajor) {
-      // Pośrednie południki tam, gdzie ich odstęp na ekranie nie spada poniżej MINOR_PX, aż do najbliższej głównej linii Dec
-      // (w górę; gdyby to był biegun, w dół), żeby kończyły się na narysowanym kręgu, a nie w pustym miejscu.
-      const spacing = Math.acos(Math.min(1, MINOR_PX / ((ra.minor / 240) * pxPerDeg))) / DEG
+      // Pośrednie południki do krawędzi kadru; kończą się dopiero przy biegunie, gdzie ich odstęp spada poniżej MERIDIAN_END_PX,
+      // na najbliższej głównej linii Dec (w górę; gdyby to był biegun, w dół), żeby nie urywały się w pustym miejscu.
+      const spacing = Math.acos(Math.min(1, MERIDIAN_END_PX / ((ra.minor / 240) * pxPerDeg))) / DEG
       const majorDeg = dec.major / 3600
       const up = Math.ceil(spacing / majorDeg - 1e-9) * majorDeg
       const limit = up < 90 ? up : Math.floor(spacing / majorDeg) * majorDeg
