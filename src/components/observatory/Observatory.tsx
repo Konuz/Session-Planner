@@ -7,7 +7,7 @@ import { createPortal } from 'react-dom'
 import { SCOPE_LABELS, adsUrl, hasDistance } from '../../lib/distance'
 import { fmtDistance, fmtNum } from '../../lib/format'
 import { CATEGORY_LABELS, PHOTO_UNFOLD_MS, byDistance, categoryCounts, distanceDomain, distanceHistogram, fieldOfView, matchesFilter, observatoryItems, type CategoryFilter, type ObservatoryItem } from '../../lib/observatory'
-import { photoCropSquare, type PhotoProject } from '../../lib/photo'
+import { photoCropSquare, photoCutAnchor, type PhotoProject } from '../../lib/photo'
 import { useStore } from '../../state/store'
 import { Range } from '../Range'
 import type { StarsStatus } from '../space3d/photoSession'
@@ -83,6 +83,7 @@ export default function Observatory({ project, slots, stars, onRetryStars, divin
   }, [visibleItems, query, descending])
   const withDistance = visibleItems
   const active = items.find((item) => item.id === selected) ?? null
+  const activeAnchor = active ? photoCutAnchor(active, project.width, project.height) : null
   const fov = fieldOfView(project.astrometry.wcs, project.width, project.height)
   const readyDecoded = decoded?.src === project.image ? decoded : null
   const thumb = useMemo(() => readyDecoded && active ? thumbnail(readyDecoded.img, active) : null, [readyDecoded, active])
@@ -190,7 +191,7 @@ export default function Observatory({ project, slots, stars, onRetryStars, divin
       {stars.status === 'error' && <div className="obs-error photo-error" role="alert">{stars.message}<button type="button" className="button small" onClick={onRetryStars}>Ponów</button></div>}
       <div className="obs-reference">
         <span className="label">Zdjęcie źródłowe</span>
-        <div><img src={project.image} alt="" decoding="async" />{active && <span className="obs-crosshair" style={{ left: `${active.x / project.width * 100}%`, top: `${active.y / project.height * 100}%` }} />}</div>
+        <div><img src={project.image} alt="" decoding="async" />{activeAnchor && <span className="obs-crosshair" style={{ left: `${activeAnchor.x / project.width * 100}%`, top: `${activeAnchor.y / project.height * 100}%` }} />}</div>
       </div>
       <div className="obs-hint faint">Przeciągnij: obrót · prawy przycisk: przesunięcie · kółko: przybliżenie · WASD: ruch</div>
     </div>, slots.stage)}

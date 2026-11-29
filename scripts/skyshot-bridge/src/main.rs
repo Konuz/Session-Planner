@@ -80,26 +80,32 @@ fn run() -> Result<()> {
     let width = solution.width as f64;
     let height = solution.height as f64;
     let (center, field_radius) = field(wcs, width, height);
+    let mut linear_wcs = wcs.clone();
+    linear_wcs.sip = None;
+    linear_wcs.local_grid = None;
     let mut objects = vec![];
     for row in rows {
         let kind = row[4].as_str().unwrap_or("");
         if !["G", "GG", "EN", "RN", "DN", "PN", "SNR", "OC", "GC", "CN"].contains(&kind) { continue; }
         let (Some(ra), Some(dec)) = (row[5].as_f64(), row[6].as_f64()) else { continue; };
         let angular_radius = (row[7].as_f64().unwrap_or(0.0) / 120.0).to_radians();
+        let sep = separation(center, [ra, dec]);
         // Nie ekstrapolujemy wielomianu SIP daleko poza pole pomiaru.
-        if separation(center, [ra, dec]) > field_radius + angular_radius { continue; }
-        let Some([x, y]) = wcs.sky_to_pixel(ra, dec) else { continue; };
+        if sep > field_radius + angular_radius { continue; }
+        let Some([x, y]) = (if sep <= field_radius * 1.05 { wcs.sky_to_pixel(ra, dec) } else { linear_wcs.sky_to_pixel(ra, dec) }) else { continue; };
+        let ring_wcs = if sep + angular_radius <= field_radius * 1.05 { wcs } else { &linear_wcs };
+        let Some([rx, ry]) = (if std::ptr::eq(ring_wcs, wcs) { Some([x, y]) } else { ring_wcs.sky_to_pixel(ra, dec) }) else { continue; };
         let mut radius = 10.0_f64;
         for i in 0..16 {
             let bearing = i as f64 * std::f64::consts::TAU / 16.0;
             let d = dec.to_radians();
             let next_d = (d.sin() * angular_radius.cos() + d.cos() * angular_radius.sin() * bearing.cos()).clamp(-1.0, 1.0).asin();
             let next_r = ra + (bearing.sin() * angular_radius.sin() * d.cos()).atan2(angular_radius.cos() - d.sin() * next_d.sin()).to_degrees();
-            if let Some([px, py]) = wcs.sky_to_pixel(next_r, next_d.to_degrees()) {
-                radius = radius.max((px - x).hypot(py - y));
+            if let Some([px, py]) = ring_wcs.sky_to_pixel(next_r, next_d.to_degrees()) {
+                radius = radius.max((px - rx).hypot(py - ry));
             }
         }
-        radius = radius.min(width.max(height) * 2.0);
+        radius = radius.min(width.max(height) * 16.0);
         let dx = x - x.clamp(0.0, width);
         let dy = y - y.clamp(0.0, height);
         if x.is_finite() && y.is_finite() && dx.hypot(dy) <= radius {

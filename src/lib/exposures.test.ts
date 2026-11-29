@@ -36,10 +36,16 @@ describe('ekspozycje planera', () => {
 })
 
 describe('eksport planera', () => {
-  it('pełny wykaz zawiera osobne ekspozycje, poprawne cytowanie i jednoznaczny czas', () => {
+  it('ma nagłówek mozaiki Telescopius, który czyta „Import target” w N.I.N.A., i jeden wiersz na cel', () => {
+    const csv = exposureCsv([target, { ...target, name: 'M 31', exposures: [] }], 'Europe/Warsaw')
+    const lines = csv.slice(1).split('\r\n')
+    expect(lines[0].split(',').slice(0, 4)).toEqual(['Pane', 'RA', 'DEC', 'Position Angle (East)'])
+    expect(lines[1].startsWith('"M 42, ""Orion""","05:35:12.00","-05:24:00.0","30.0",')).toBe(true)
+    expect(csv).toContain('"M 31","05:35:12.00","-05:24:00.0","30.0","","0",')
+  })
+  it('wiersz celu zawiera wszystkie ekspozycje, poprawne cytowanie i jednoznaczny czas', () => {
     const csv = exposureCsv([target], 'Europe/Warsaw')
-    expect(csv).toContain('"Ha","12","300","3600"')
-    expect(csv).toContain('"OIII","6","120.5","723"')
+    expect(csv).toContain('"Ha 12×300 s; OIII 6×120.5 s","4323"')
     expect(csv).toContain('"2026-10-25T20:00:00.000Z","2026-10-25T22:00:00.000Z","Europe/Warsaw"')
     expect(csv).toContain('"Test, ""notatka""\ndruga linia"')
     expect(csv).toContain('"M 42, ""Orion"""')

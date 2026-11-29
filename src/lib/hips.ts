@@ -4,7 +4,7 @@
 import { DEG, normDeg } from './astro'
 import { healpixFaceXY, nestIndex } from './healpix'
 
-export type SurveyId = 'dss2' | 'ps1' | 'nsns' | 'nsnsRgb' | 'nsnsOhs'
+export type SurveyId = 'dss2' | 'nsns' | 'nsnsRgb' | 'nsnsOhs'
 export type ImageMode = 'color' | 'red' | 'swap-rb'
 
 export interface Survey {
@@ -32,14 +32,6 @@ export const SURVEYS: Record<SurveyId, Survey> = {
       'https://alasky.cds.unistra.fr/DSS/DSSColor',
       'https://alaskybis.cds.unistra.fr/DSS/DSSColor',
     ],
-  },
-  ps1: {
-    id: 'ps1',
-    label: 'PanSTARRS',
-    credit: 'MAST',
-    maxOrder: 11,
-    minDecDeg: -30,
-    mirrors: ['https://stpubdata.s3.us-east-1.amazonaws.com/mast/skybackgrounds/PanSTARRS', 'https://alasky.cds.unistra.fr/Pan-STARRS/DR1/color-i-r-g'],
   },
   // Northern Sky Narrowband Survey (S. Ziegenbalg, CC BY-NC-SA 4.0): przez pośrednika serwera aplikacji
   // (`server/hipsProxy.ts`, JPEG zamiast PNG). Piksel rzędu 5 to 12,9″; pokrycie do δ ≈ −16°.

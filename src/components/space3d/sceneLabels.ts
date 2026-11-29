@@ -82,6 +82,7 @@ export interface LabelLayer {
   update(now: number): void
   /** Wymusza przeliczenie przy następnym update (zmiana położeń punktów albo treści bez ruchu kamery). */
   invalidate(): void
+  setSelected(id: string | null): void
   dispose(): void
 }
 
@@ -103,6 +104,7 @@ export function createLabelLayer(handle: Space3DHandle, className: string, { onP
   const badges: SceneLabel[] = []
   const fans = new Map<SceneLabel, LabelFan>()
   let visible = true, dirty = true, stale = true, lastW = 0, lastH = 0, lastMove = -Infinity
+  let selectedId: string | null = null
   const lastCamera = new THREE.Matrix4(), lastProjection = new THREE.Matrix4()
   const v = new THREE.Vector3()
   /** Grupy przeliczone choć raz od dodania podpisów. */
@@ -137,7 +139,7 @@ export function createLabelLayer(handle: Space3DHandle, className: string, { onP
       .map((m) => ({ id: m.id!, text: `${m.id} · ${fmtDistance(m.distLy ?? null)}`, cutout: m.cutout }))
     const fan = openLabelFan(root, entries, anchor, mount.clientWidth, mount.clientHeight, {
       hover: (id) => onHover?.(id),
-      pick: (id) => { onPick?.(id); for (const item of fans.values()) item.setSelected(id) },
+      pick: (id) => { selectedId = id; onPick?.(id); for (const item of fans.values()) item.setSelected(id) },
       closed: () => {
         fans.delete(badge)
         badge.el.setAttribute('aria-expanded', 'false')
@@ -145,6 +147,7 @@ export function createLabelLayer(handle: Space3DHandle, className: string, { onP
       },
     })
     fans.set(badge, fan)
+    fan.setSelected(selectedId)
     badge.el.setAttribute('aria-expanded', 'true')
     badge.el.title = 'Zwiń listę obiektów'
   }
@@ -167,7 +170,7 @@ export function createLabelLayer(handle: Space3DHandle, className: string, { onP
     const candidates: SceneLabel[] = []
     const boxes: LabelBox[] = []
     for (const label of labels) {
-      if (!label.id || label.pinned || label.hidden || !visible) continue
+      if (!label.id || label.hidden || !visible) continue
       v.copy(label.position).project(handle.camera)
       if (!(v.z < 1 && Math.abs(v.x) < 1.1 && Math.abs(v.y) < 1.1)) continue
       const x = (v.x + 1) / 2 * w, y = (1 - v.y) / 2 * h
@@ -237,6 +240,10 @@ export function createLabelLayer(handle: Space3DHandle, className: string, { onP
       root.style.visibility = opacity > 0 ? '' : 'hidden'
     },
     invalidate() { dirty = true },
+    setSelected(id) {
+      selectedId = id
+      for (const fan of fans.values()) fan.setSelected(id)
+    },
     update(now) {
       const { camera, mount } = handle
       const w = mount.clientWidth, h = mount.clientHeight
@@ -265,7 +272,7 @@ export function createLabelLayer(handle: Space3DHandle, className: string, { onP
       }
       const points = labels.flatMap((label) => {
         v.copy(label.position).project(camera)
-        const on = visible && !label.hidden && !label.grouped && v.z < 1 && Math.abs(v.x) < 1.1 && Math.abs(v.y) < 1.1
+        const on = visible && !label.hidden && (!label.grouped || !!label.pinned) && v.z < 1 && Math.abs(v.x) < 1.1 && Math.abs(v.y) < 1.1
         label.el.style.display = on ? '' : 'none'
         label.leader.style.display = 'none'
         const fresh = on && !label.shown

@@ -47,6 +47,7 @@ export default function PlannerView() {
   const equipment = useStore((s) => s.equipment)
   const tz = location.timeZone
   const [chartTargetKey, setChartTargetKey] = useState<string | null>(null)
+  const [csvTargetKey, setCsvTargetKey] = useState('all')
   const { feedback, confirm } = useActionFeedback()
   const [darkStart, darkEnd] = darkWindow(night)
   const grid = useMemo(() => nightGrid(night, site, 5), [night, site])
@@ -118,10 +119,18 @@ export default function PlannerView() {
   const chartRow = rows[chartIndex]
   const chartSlot = slots[chartIndex]
   const saveExposures = (r: Row, exposures: Exposure[]) => updatePlan(r.item.key, { exposures, filters: exposures.map((e) => e.filter).join(', ') })
+  // CSV całego planu albo jednego celu; cel usunięty z planu wraca do całości.
+  const csvRow = rows.find((r) => r.item.key === csvTargetKey)
+  const csvRows = csvRow ? [csvRow] : rows
+  const csvInvalid = csvRows.some((r) => {
+    const s = slots[rows.indexOf(r)]
+    return !r.exposures.length || r.exposures.some((e) => !validExposure(e)) || (!!s && s.endMs <= s.startMs)
+  })
   const exportCsv = () => {
     const optics = computeOptics({ apertureMm: equipment.apertureMm, focalLengthMm: equipment.focalLengthMm, reducer: equipment.reducer, widthPx: equipment.widthPx, heightPx: equipment.heightPx, pixelUm: equipment.pixelUm, binning: equipment.binning })
     // Mozaika: każdy panel to osobny cel („Panel k”) ze wspólnym PA.
-    const exportTargets = rows.flatMap((r, i) => {
+    const exportTargets = csvRows.flatMap((r) => {
+      const i = rows.indexOf(r)
       const name = displayName(r.o) ? `${r.o.id} ${displayName(r.o)}` : r.o.id
       const center = { raDeg: r.item.framing.raDeg ?? r.o.raDeg, decDeg: r.item.framing.decDeg ?? r.o.decDeg }
       const mosaic = r.item.framing.mosaic
@@ -137,7 +146,8 @@ export default function PlannerView() {
         note: r.item.note,
       }))
     })
-    download(`plan-${night.date}-exposures.csv`, exposureCsv(exportTargets, tz))
+    const fileTag = csvRow ? `-${csvRow.o.id.replace(/[^\w-]+/g, '')}` : ''
+    download(`plan-${night.date}${fileTag}-exposures.csv`, exposureCsv(exportTargets, tz))
     confirm('csv', 'Rozpoczęto pobieranie pliku CSV.')
   }
   const exportText = () => {
@@ -265,11 +275,18 @@ export default function PlannerView() {
       <section className="card planner-export">
         <div className="planner-section-head"><h2>Zabierz plan na sesję</h2><span className="label">CSV / TXT</span></div>
         <div className="planner-export-actions">
-          <button className="button primary" data-confirmed={feedback?.action === 'csv' || undefined} disabled={!rows.length || invalidExposures || invalidWindows} onClick={exportCsv}>Pobierz CSV</button>
+          <label className="field"><span className="label">Cele w CSV</span><Select
+            className="control"
+            ariaLabel="Cele w CSV"
+            value={csvRow ? csvRow.item.key : 'all'}
+            options={[{ value: 'all', label: 'Cały plan' }, ...rows.map((r, i) => ({ value: r.item.key, label: `${i + 1}. ${r.o.id}${displayName(r.o) ? ` - ${displayName(r.o)}` : ''}` }))]}
+            onChange={(v) => setCsvTargetKey(v)}
+          /></label>
+          <button className="button primary" data-confirmed={feedback?.action === 'csv' || undefined} disabled={!rows.length || csvInvalid} onClick={exportCsv}>Pobierz CSV</button>
           <button className="button" data-confirmed={feedback?.action === 'txt' || undefined} disabled={!rows.length || invalidExposures || invalidWindows} onClick={exportText}>Plan nocy TXT</button>
           <span className="action-status" role="status">{feedback?.message}</span>
         </div>
-        <p className="planner-help">CSV to wykaz ekspozycji: jeden wiersz na filtr (klatki, sekundy, integracja, kadr, okno UTC, strefa i notatka) do arkusza lub ręcznego przeniesienia ustawień.</p>
+        <p className="planner-help">CSV obejmuje cały plan albo cel wybrany w „Cele w CSV” i ma jeden wiersz na cel lub panel mozaiki (nazwa, RA/Dec J2000, PA, ekspozycje, integracja, okno UTC, strefa i notatka). N.I.N.A. wczyta z niego cele przez „Import target” w prostym sekwencerze (nazwa, współrzędne i PA; filtry i klatki trzeba ustawić tam ręcznie).</p>
       </section>
     </div>
   )

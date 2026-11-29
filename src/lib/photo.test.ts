@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { photoAnchorKind, circleIntersectsImage, photoCropSquare, photoPose, photoCutLayout, coveredPhotoCircles, migratePhotoProject, cutsInThreeD, type PhotoCut } from './photo'
+import { photoAnchorKind, circleIntersectsImage, photoCropSquare, photoCutAnchor, photoPose, photoCutLayout, coveredPhotoCircles, migratePhotoProject, cutsInThreeD, type PhotoCut } from './photo'
 import { hasDistance } from './distance'
 
 it('dopasowuje kadr wycinka do zdjęcia, także na brzegu i dla promienia większego od kadru', () => {
@@ -61,6 +61,36 @@ it('uwzględnia wycinek przecinający brzeg mimo środka poza zdjęciem', () => 
   expect(circleIntersectsImage(-5, 50, 10, 100, 100)).toBe(true)
   expect(circleIntersectsImage(-15, 50, 10, 100, 100)).toBe(false)
   expect(circleIntersectsImage(-8, -8, 10, 100, 100)).toBe(false)
+})
+
+it('zakotwicza rozległy wycinek ze środkiem poza zdjęciem w jego widocznej części bez skoku przy brzegu', () => {
+  expect(photoCutAnchor({ x: 300, y: 180, radius: 50 }, 640, 400)).toEqual({ x: 300, y: 180 })
+  expect(photoCutAnchor({ x: 0, y: 400, radius: 50 }, 640, 400)).toEqual({ x: 0, y: 400 })
+  expect(photoCutAnchor({ x: -50, y: 200 }, 640, 400)).toEqual({ x: 0, y: 200 })
+
+  // LDN 1630 na zdjęciu IC 434 (2798 × 2827): środek katalogowy daleko za lewą i dolną krawędzią, obłok w kadrze.
+  const ldn1630 = photoCutAnchor({ x: -2212.9, y: 3812.6, radius: 4278.3 }, 2798, 2827)
+  expect(ldn1630.x).toBeGreaterThan(400)
+  expect(ldn1630.x).toBeLessThan(1100)
+  expect(ldn1630.y).toBeGreaterThan(1500)
+  expect(ldn1630.y).toBeLessThan(2200)
+  expect(Math.hypot(ldn1630.x - (-2212.9), ldn1630.y - 3812.6)).toBeLessThan(4278.3)
+
+  // Obłok pokrywający cały kadr ze środkiem daleko poza nim trafia w środek kadru.
+  const full = photoCutAnchor({ x: -4000, y: -4000, radius: 12000 }, 2000, 1000)
+  expect(full.x).toBeCloseTo(1000, 1)
+  expect(full.y).toBeCloseTo(500, 1)
+
+  // Okrąg muskający krawędź o 0,1 px oraz ciągłość przejścia przez brzeg kadru.
+  const grazing = photoCutAnchor({ x: -99.9, y: 500, radius: 100 }, 1000, 1000)
+  expect(grazing.x).toBeGreaterThan(0)
+  expect(grazing.x).toBeLessThan(0.2)
+  expect(grazing.y).toBeCloseTo(500, 4)
+
+  const justOutside = photoCutAnchor({ x: -1, y: 500, radius: 2000 }, 2000, 1000)
+  expect(justOutside.x).toBeGreaterThan(0)
+  expect(justOutside.x).toBeLessThan(2)
+  expect(justOutside.y).toBeCloseTo(500, 4)
 })
 
 it('nie nadaje fikcyjnej głębokości obiektom bez odległości i poza skalą', () => {

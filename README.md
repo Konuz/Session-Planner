@@ -310,7 +310,6 @@ Thumbnails, framing mosaics, and sky-dome photography stream from **HiPS (IVOA)*
 | Survey | Provider / Authors | License and Terms of Use |
 | :--- | :--- | :--- |
 | **DSS2 Color** (mirrors: ESA ESASky, STScI/MAST, CSIRO CASDA, CDS Alasky) | **STScI / NASA / ESA / POSS-II / UKSTU / AAO / Caltech / ROE** | Educational, research, and non-commercial use with attribution to **ESA/MAST/STScI** ([STScI DSS copyright](https://archive.stsci.edu/dss/copyright.html)) |
-| **Pan-STARRS DR1 Color (i-r-g)** (mirrors: STScI/MAST, CDS Alasky) | **Pan-STARRS1 Science Consortium / IfA UH / STScI MAST** | **CC BY 4.0** / open MAST access |
 | **Northern Sky Narrowband Survey (NSNS)** — DR0.1 true color (`tc8`), DR0.2 continuum without Hα (`rgb8`), and DR0.2 OHS/SHO (`ohs8`, up to order 6 or 6.4″/px) | **Stefan Ziegenbalg** ([www.simg.de](https://www.simg.de/nebulae3/)) | **CC BY-NC-SA 4.0**. Marked `clonable`; cached and JPEG-transcoded by `server/hipsProxy.ts` under the same license with on-screen credit. |
 
 OHS maps [O III], Hα, and [S II] to red, green, and blue, respectively. SHO swaps red and blue to make [S II] structures more prominent. Both palettes are available on the sky dome and framing canvas and use the same `nsns-ohs8` mirror.

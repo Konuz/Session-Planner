@@ -137,6 +137,42 @@ export function circleIntersectsImage(x: number, y: number, radius: number, widt
   return Math.hypot(x - Math.max(0, Math.min(width, x)), y - Math.max(0, Math.min(height, y))) <= radius
 }
 
+const ANCHOR_SLICES = 64
+
+/** Punkt zaczepienia wycinka w kadrze zdjęcia: środek obiektu, a gdy leży poza kadrem — widoczna część jego okręgu
+ *  (z płynnym przejściem przy brzegu, żeby obiekty ze środkiem tuż za krawędzią nie przeskakiwały w głąb kadru). */
+export function photoCutAnchor(cut: { x: number; y: number; radius?: number }, width: number, height: number): { x: number; y: number } {
+  if (!(width > 0 && height > 0)) return { x: cut.x, y: cut.y }
+  if (cut.x >= 0 && cut.x <= width && cut.y >= 0 && cut.y <= height) return { x: cut.x, y: cut.y }
+  const px = Math.max(0, Math.min(width, cut.x))
+  const py = Math.max(0, Math.min(height, cut.y))
+  const r = cut.radius ?? 0
+  const dOut = Math.hypot(cut.x - px, cut.y - py)
+  if (!(r > dOut)) return { x: px, y: py }
+  const r2 = r * r
+  const dyMax = Math.sqrt(Math.max(0, r2 - (cut.x - px) ** 2))
+  const y0 = Math.max(0, cut.y - dyMax)
+  const y1 = Math.min(height, cut.y + dyMax)
+  if (!(y1 > y0)) return { x: px, y: py }
+  let area = 0, mx = 0, my = 0
+  const step = (y1 - y0) / ANCHOR_SLICES
+  for (let i = 0; i < ANCHOR_SLICES; i++) {
+    const y = y0 + (i + 0.5) * step
+    const dx = Math.sqrt(Math.max(0, r2 - (y - cut.y) ** 2))
+    const a = Math.max(0, cut.x - dx)
+    const b = Math.min(width, cut.x + dx)
+    if (b <= a) continue
+    const len = b - a
+    area += len
+    mx += 0.5 * (a + b) * len
+    my += y * len
+  }
+  if (!(area > 0)) return { x: px, y: py }
+  const span = Math.min(r, Math.min(width, height) / 2)
+  const t = span > 0 ? Math.min(1, dOut / span) : 1
+  return { x: px + (mx / area - px) * t, y: py + (my / area - py) * t }
+}
+
 /** Kwadrat wycinka mieszczący się w zdjęciu i położony możliwie blisko środka obiektu. */
 export function photoCropSquare(cut: Pick<PhotoCut, 'x' | 'y' | 'radius'>, width: number, height: number) {
   const side = Math.min(cut.radius * 2, width, height)

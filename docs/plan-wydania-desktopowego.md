@@ -34,7 +34,7 @@ Punkty integracji to `server/regressor.ts` i `scripts/regressor/cut_distance.py`
 
 - [ ] Dostarczyć działające na Windows x64 środowisko Python wraz z zależnościami i uruchamiać istniejący proces roboczy z pakietu. Sprawdzić instalację bez Pythona i Pixi w systemie. Zapisywać wyniki do zapisywalnego katalogu profilu.
 - [ ] Przy działającej sieci wykonać nowe obliczenie regresora od żądania do wyniku. Przy odłączonej sieci sprawdzić czytelny komunikat dla nowego obliczenia oraz odczyt zapisanego wyniku.
-- [ ] W instrukcji rozróżnić lokalne funkcje od usług sieciowych. Prognozy, AstroBin, zdalne zapytania katalogowe i zebranie danych do nowych obliczeń regresora wymagają połączenia. DSS2 i Pan-STARRS w pierwszym wydaniu pozostają warstwami sieciowymi. Ich pełne kopie lokalne wymagają osobno ustalonego zakresu i sprawdzenia warunków dystrybucji. [Zdalne warstwy w konfiguracji Trackera](../src/lib/hips.ts)
+- [ ] W instrukcji rozróżnić lokalne funkcje od usług sieciowych. Prognozy, AstroBin, zdalne zapytania katalogowe i zebranie danych do nowych obliczeń regresora wymagają połączenia. DSS2 w pierwszym wydaniu pozostaje warstwą sieciową. Jego pełna kopia lokalna wymaga osobno ustalonego zakresu i sprawdzenia warunków dystrybucji. [Zdalne warstwy w konfiguracji Trackera](../src/lib/hips.ts)
 
 ## 4. Odbiór końcowy wydania
 

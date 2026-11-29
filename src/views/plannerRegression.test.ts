@@ -7,14 +7,15 @@ import { useStore } from '../state/store'
 import { download } from '../lib/planExport'
 import PlannerView from './PlannerView'
 
-const fixture = vi.hoisted(() => ({ catalog: [] as ReturnType<typeof parseCatalog>, night: null as ReturnType<typeof nightPhases> | null }))
+const fixture = vi.hoisted(() => ({ catalog: [] as ReturnType<typeof parseCatalog>, night: null as ReturnType<typeof nightPhases> | null, csvTargetKey: null as string | null }))
 vi.mock('react', async (original) => ({
   ...await original<typeof import('react')>(),
   useMemo: (fn: () => unknown) => fn(),
   useCallback: (fn: unknown) => fn,
   useEffect: () => {},
   useRef: (value: unknown) => ({ current: value }),
-  useState: (value: unknown) => [value, () => {}],
+  // Wybór „Cele w CSV” (stan początkowy 'all') podmieniany w teście eksportu jednego celu.
+  useState: (value: unknown) => [value === 'all' && fixture.csvTargetKey ? fixture.csvTargetKey : value, () => {}],
   useSyncExternalStore: (_subscribe: unknown, snapshot: () => unknown) => snapshot(),
   useDebugValue: () => {},
 }))
@@ -40,6 +41,7 @@ function elements(node: ReactNode): ReactElement<Record<string, unknown>>[] {
 beforeEach(() => {
   vi.mocked(download).mockClear()
   fixture.night = null
+  fixture.csvTargetKey = null
   const rows: Parameters<typeof parseCatalog>[0] = [
     ['M 51', '', 'Wir', '', 'G', 202.47, 47.2, 10, 8, 0, 8, 20, 'CVn', 0, '', ''],
     ['M 42', '', 'Orion', '', 'EN', 83.82, -5.39, 60, 50, 0, 4, 20, 'Ori', 0, '', ''],
@@ -70,6 +72,17 @@ it('TXT celu po mozaice zachowuje nazwę i środek własnego celu mimo permutacj
   expect(csv).toContain('"M 51 Wir Panel 1"')
   expect(csv).toContain('"M 51 Wir Panel 2"')
   expect(csv).toContain('"M 42 Orion"')
+})
+
+it('CSV jednego celu zawiera tylko jego wiersze (panele mozaiki)', () => {
+  fixture.csvTargetKey = useStore.getState().plan[0].key
+  const tree = elements(PlannerView())
+  const csvButton = tree.find((el) => el.type === 'button' && JSON.stringify(el.props.children).includes('Pobierz CSV'))!
+  ;(csvButton.props.onClick as () => void)()
+  const [filename, csv] = vi.mocked(download).mock.calls[0]
+  expect(filename).toBe('plan-2026-10-22-M51-exposures.csv')
+  expect(csv).toContain('"M 51 Wir Panel 2"')
+  expect(csv).not.toContain('M 42')
 })
 
 it('brakujące ID i stary zapis bez ID nie są zastępowane obiektem o dawnym indeksie', () => {

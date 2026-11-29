@@ -212,6 +212,19 @@ it('widok Struktura (szew nurkowania) patrzy na środek całości po rozłożeni
   const portrait = structureViewPose([{ x: 250, y: 500, distLy: 1e4 }], { width: 500, height: 1000 }, domain)
   const portraitDistance = Math.hypot(...portrait.position.map((v, i) => v - portrait.target[i]))
   expect(portraitDistance).toBeCloseTo(Math.hypot(50, 100, 470) / 2 / Math.sin(Math.PI / 9) * 0.9, 9)
+
+  // Rozległy obłok ze środkiem katalogowym poza kadrem (LDN 1630 w polu IC 434) nie wynosi pozycji ani kamery poza obrys zdjęcia.
+  const ic434 = { width: 2798, height: 2827 }
+  const { width: w, height: h } = planeSize(ic434)
+  const ldn = { x: -2212.9, y: 3812.6, radius: 4278.3, distLy: 1417 }
+  const pos0 = observatoryPosition(ldn, ic434, ldn.distLy, domain, 0)
+  const pos1 = observatoryPosition(ldn, ic434, ldn.distLy, domain, 1)
+  expect(Math.abs(pos0[0])).toBeLessThan(w / 2)
+  expect(Math.abs(pos0[1])).toBeLessThan(h / 2)
+  expect(pos1.slice(0, 2)).toEqual(pos0.slice(0, 2))
+  const icPose = structureViewPose([ldn], ic434, domain)
+  expect(icPose.target[0]).toBeCloseTo(0, 9)
+  expect(icPose.target[1]).toBeCloseTo(0, 9)
 })
 
 it('widok Z Ziemi ustawia jednakową kamerę dla każdego zdjęcia i mieści cały kadr na wprost', () => {

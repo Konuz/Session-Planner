@@ -7,10 +7,10 @@ import { useEffect, useRef, type RefObject } from 'react'
 import * as THREE from 'three'
 import { galacticVector, type Vec3 } from '../../lib/astro'
 import { DEFAULT_ANNOTATION_COLORS, type ObjectType } from '../../lib/catalog'
-import { frameBasis, halfFieldTan } from '../../lib/frameBasis'
+import { frameBasis, halfFieldTan, pixelDirection } from '../../lib/frameBasis'
 import { fmtDistance } from '../../lib/format'
 import { AXIS_DASH, AXIS_LENGTH, EARTH_Z } from '../../lib/observatory'
-import { cutsInThreeD, photoAnchorKind, type PhotoProject } from '../../lib/photo'
+import { cutsInThreeD, photoAnchorKind, photoCutAnchor, type PhotoProject } from '../../lib/photo'
 import { scenePoint, toScene, UNIVERSE_GALAXY_SCALE, UNIVERSE_MIN_SPAN, type SpaceScale } from '../../lib/space3d'
 import { framePose, sideView, SPACE_FOV, type CameraPose } from '../../lib/spaceCamera'
 import { diveScale } from '../../lib/spaceDive'
@@ -164,9 +164,16 @@ export function createPhotoGuide(handle: Space3DHandle, project: PhotoProject, s
   if (!basis) return null
   const { sunPos, camera, controls, mount } = handle
   const dir = new THREE.Vector3(...basis.center)
-  // Znacznik leży na promieniu od Ziemi w kierunku obiektu, w odległości punktu sceny od Ziemi.
+  const [tanX, tanY] = halfFieldTan(basis, project.width, project.height)
+  const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+  // Znacznik leży na promieniu od Ziemi w kierunku obiektu (dla rozległych obiektów spoza kadru: w kierunku jego widocznej części).
   const cuts = cutsInThreeD(project.cuts).map((cut) => {
-    const toward = new THREE.Vector3(...toScene(galacticVector(cut)))
+    const inFrame = cut.x >= 0 && cut.x <= project.width && cut.y >= 0 && cut.y <= project.height
+    const skyDir = toScene(galacticVector(cut))
+    const cz = dot(skyDir, basis.center)
+    const inCone = cz > 0 && Math.abs(dot(skyDir, basis.x)) <= cz * tanX * 1.05 && Math.abs(dot(skyDir, basis.y)) <= cz * tanY * 1.05
+    const anchor = inFrame && inCone ? null : photoCutAnchor(cut, project.width, project.height)
+    const toward = new THREE.Vector3(...(anchor ? pixelDirection(basis, anchor.x, anchor.y) : skyDir))
     const reach = new THREE.Vector3(...scenePoint(toward.toArray() as Vec3, cut.distLy!)).distanceTo(sunPos)
     return { cut, kind: photoAnchorKind(cut.distLy, scale), world: sunPos.clone().addScaledVector(toward, reach), reach }
   })
@@ -274,7 +281,7 @@ export function createPhotoGuide(handle: Space3DHandle, project: PhotoProject, s
     }
     layer.update(now)
     const mark = hovered ? byId.get(hovered) : undefined
-    if (!mark || !visible || !group.visible || (!mark.grouped && !mark.label.hidden) || layer.root.classList.contains('fan-open')) {
+    if (!mark || !visible || !group.visible || ((!mark.grouped || mark.label.pinned) && !mark.label.hidden) || layer.root.classList.contains('fan-open')) {
       hoverEl.style.display = 'none'
       return
     }
@@ -376,7 +383,7 @@ export function createPhotoGuide(handle: Space3DHandle, project: PhotoProject, s
       if (!next) setHover(null)
       handle.invalidate()
     },
-    setSelected(id) { if (id !== selected) setActive(() => { selected = id }) },
+    setSelected(id) { if (id !== selected) { setActive(() => { selected = id }); layer.setSelected(id) } },
     setHover,
     focus(id) {
       const mark = byId.get(id)

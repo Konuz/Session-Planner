@@ -3,7 +3,7 @@
 import type { ObjectType } from './catalog'
 import type { DistanceScope } from './distance'
 import { readValidCd } from './frameBasis'
-import { cutsInThreeD, type PhotoCatalogKind, type PhotoProject } from './photo'
+import { cutsInThreeD, photoCutAnchor, type PhotoCatalogKind, type PhotoProject } from './photo'
 
 export type ObservatoryCategory = 'stars' | 'nebulae' | 'galaxies'
 export type CategoryFilter = ObservatoryCategory | 'all'
@@ -104,10 +104,11 @@ const smooth = (progress: number) => {
  * Pozycja w scenie: x w prawo, y w górę, linia widzenia wzdłuż −z (obserwator po stronie +z).
  * progress 0: płaszczyzna zdjęcia (piksel → punkt płaszczyzny); 1: głębia z odległości.
  */
-export function observatoryPosition(pixel: { x: number; y: number }, image: { width: number; height: number }, distLy: number | null, domain: LogDomain, progress: number): [number, number, number] {
+export function observatoryPosition(pixel: { x: number; y: number; radius?: number }, image: { width: number; height: number }, distLy: number | null, domain: LogDomain, progress: number): [number, number, number] {
   const { scale } = planeSize(image)
-  const x = (pixel.x - image.width / 2) * scale
-  const y = (image.height / 2 - pixel.y) * scale
+  const anchor = photoCutAnchor(pixel, image.width, image.height)
+  const x = (anchor.x - image.width / 2) * scale
+  const y = (image.height / 2 - anchor.y) * scale
   const depth = distLy !== null && distLy > 0 ? depthFraction(distLy, domain) * AXIS_LENGTH : 0
   return [x, y, -depth * smooth(progress)]
 }
@@ -330,7 +331,7 @@ export function earthViewPose(aspect: number): { position: Vec3; target: Vec3 } 
  * Widok „Struktura” (i szew nurkowania z Drogi Mlecznej): skos z przodu i z góry na całość po pełnym rozłożeniu:
  * płaszczyznę zdjęcia, Ziemię i obiekty z odległością. Nie zależy od proporcji płótna (dopasowanie w pionie).
  */
-export function structureViewPose(items: Pick<ObservatoryItem, 'x' | 'y' | 'distLy'>[], image: { width: number; height: number }, domain: LogDomain): { position: Vec3; target: Vec3 } {
+export function structureViewPose(items: { x: number; y: number; radius?: number; distLy: number | null }[], image: { width: number; height: number }, domain: LogDomain): { position: Vec3; target: Vec3 } {
   const { width: w, height: h } = planeSize(image)
   const min: Vec3 = [-w / 2, -h / 2, 0], max: Vec3 = [w / 2, h / 2, EARTH_Z]
   for (const item of items) {

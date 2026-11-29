@@ -94,6 +94,32 @@ it('znacznik M 33 i jego pozycja w scenie (scenePosition) pokrywają się dokła
   f.sprites[0].position.toArray().forEach((v, i) => expect(v).toBeCloseTo(expected[i], 6))
 })
 
+it('rozległy obłok ze środkiem katalogowym poza kadrem (LDN 1630 w polu IC 434) dostaje znacznik wewnątrz stożka pola', () => {
+  const icW = 2798, icH = 2827
+  const icAstrometry = {
+    raDeg: 85.3866667, decDeg: -2.127977, rmsPx: 0.26, matches: 567, edgeMatches: 429, edgeRmsPx: 0.27, totalMs: 1,
+    wcs: { cd: [[-0.0000462061437, 0.0003522962438], [-0.0003524831826, -0.0000463784065]], crpix: [1398.5, 1413] },
+  }
+  const ldn1630: PhotoCut = {
+    ...NO_DISTANCE, id: 'LDN 1630', type: 'DN', raDeg: 86.3858, decDeg: -0.9809,
+    x: -2212.9, y: 3812.6, radius: 4278.3, enabled: true, distLy: 1417, distanceOrigin: 'catalog',
+  }
+  const project: PhotoProject = { version: 3, id: 'ic434', name: 'IC 434', image: 'ic434.png', width: icW, height: icH, createdAt: 0, stars: null, cuts: [ldn1630], astrometry: icAstrometry }
+  const basis = frameBasis(icAstrometry, icW, icH)!
+  const [tx, ty] = halfFieldTan(basis, icW, icH)
+  const axis = new Vector3(...basis.center), x = new Vector3(...basis.x), y = new Vector3(...basis.y)
+  const sun = new Vector3(...sunPosition())
+  for (const scale of ['galaxy', 'universe'] as const) {
+    const f = fixture(scale, project)
+    expect(f.sprites).toHaveLength(1)
+    const d = f.sprites[0].position.clone().sub(sun)
+    const depth = d.dot(axis)
+    expect(d.length()).toBeCloseTo(1.417, 6)
+    expect(Math.abs(d.dot(x)) / depth).toBeLessThan(tx)
+    expect(Math.abs(d.dot(y)) / depth).toBeLessThan(ty)
+  }
+})
+
 it('w Drodze Mlecznej nie ma pionów do płaszczyzny Galaktyki: jedyne odcinki to stożek', () => {
   const f = fixture('galaxy')
   const segments: LineSegments[] = []
@@ -280,4 +306,117 @@ it('setOpacity steruje kryciem i widocznością warstwy podpisów niezależnie o
   f.guide.setOpacity(1, 1, 1)
   expect(f.guide.labels.style.opacity).toBe('1')
   expect(f.guide.labels.style.visibility).toBe('')
+})
+
+it('kliknięcie w obiekt w wachlarzu wybiera go i nie zamyka wachlarza', () => {
+  interface DomMock {
+    tagName: string
+    className: string
+    textContent: string
+    offsetWidth: number
+    style: Record<string, string>
+    children: DomMock[]
+    parent: DomMock | null
+    attrs: Record<string, string>
+    classes: Set<string>
+    listeners: Record<string, ((...args: unknown[]) => void)[]>
+    classList: {
+      add: (...names: string[]) => void
+      remove: (...names: string[]) => void
+      toggle: (name: string, force?: boolean) => void
+      contains: (name: string) => boolean
+    }
+    appendChild: (child: DomMock) => DomMock
+    remove: () => void
+    setAttribute: (k: string, v: string) => void
+    addEventListener: (type: string, fn: (...args: unknown[]) => void) => void
+    click: () => void
+    querySelector: (selector: string) => DomMock | null
+  }
+  const makeNode = (tagName: string): DomMock => {
+    const classes = new Set<string>()
+    let cls = ''
+    const listeners: Record<string, ((...args: unknown[]) => void)[]> = {}
+    const el: DomMock = {
+      tagName,
+      get className() { return cls },
+      set className(v: string) {
+        cls = v
+        classes.clear()
+        for (const name of v.split(/\s+/).filter(Boolean)) classes.add(name)
+      },
+      textContent: '',
+      offsetWidth: tagName === 'button' ? 120 : 0,
+      style: {},
+      children: [],
+      parent: null,
+      attrs: {},
+      classes,
+      listeners,
+      classList: {
+        add: (...names: string[]) => names.forEach((n) => classes.add(n)),
+        remove: (...names: string[]) => names.forEach((n) => classes.delete(n)),
+        toggle: (name: string, force?: boolean) => { if (force ?? !classes.has(name)) classes.add(name); else classes.delete(name) },
+        contains: (name: string) => classes.has(name),
+      },
+      appendChild(child: DomMock) {
+        child.parent = el
+        el.children.push(child)
+        return child
+      },
+      remove() {
+        if (!el.parent) return
+        el.parent.children = el.parent.children.filter((c) => c !== el)
+        el.parent = null
+      },
+      setAttribute(k: string, v: string) { el.attrs[k] = v },
+      addEventListener(type: string, fn: (...args: unknown[]) => void) { (listeners[type] ??= []).push(fn) },
+      click() { for (const fn of listeners.click ?? []) fn() },
+      querySelector(selector: string) {
+        if (selector === ':scope > .obs-fan') return el.children.find((c) => c.classes.has('obs-fan')) ?? null
+        return null
+      },
+    }
+    return el
+  }
+  vi.stubGlobal('document', { createElement: makeNode, createElementNS: (_ns: string, tag: string) => makeNode(tag) })
+  vi.stubGlobal('window', { addEventListener: vi.fn(), removeEventListener: vi.fn() })
+
+  const project: PhotoProject = {
+    ...comaProject(),
+    cuts: [cut('B 33', 1500, 0, 0), cut('LBN 950', 1290, 0.002, 0.002), cut('IC 434', 1288, -0.002, 0.001)],
+  }
+  const f = fixture('universe', project)
+  f.guide.frameCamera()
+  f.camera.updateMatrixWorld()
+  f.camera.updateProjectionMatrix()
+  const [layout] = f.handle.layout
+  const root = f.guide.labels as unknown as DomMock
+  // Pierwszy wycinek (B 33) jest już zaznaczony przed otwarciem wachlarza.
+  f.guide.setSelected('B 33')
+  layout(0)
+
+  const badgeEl = root.children.find((el) => el.classes.has('obs-group') && el.style.display === '')!
+  expect(badgeEl).toBeDefined()
+  badgeEl.click()
+
+  const fanRoot = root.querySelector(':scope > .obs-fan')!
+  expect(fanRoot).not.toBeNull()
+  expect(root.classes.has('fan-open')).toBe(true)
+  expect(fanRoot.children).toHaveLength(3)
+  expect(fanRoot.children.find((b) => b.textContent.startsWith('B 33'))!.classes.has('selected')).toBe(true)
+
+  const targetSpoke = fanRoot.children.find((b) => b.textContent.startsWith('LBN 950'))!
+  targetSpoke.click()
+  expect(f.picked).toEqual(['LBN 950'])
+
+  // Wybór z App/Space3DModal ustawia zaznaczenie w przewodniku i wymusza przeliczenie układu podpisów.
+  f.guide.setSelected('LBN 950')
+  layout(16)
+
+  expect(root.querySelector(':scope > .obs-fan')).toBe(fanRoot)
+  expect(root.classes.has('fan-open')).toBe(true)
+  expect(badgeEl.style.display).toBe('')
+  expect(targetSpoke.classes.has('selected')).toBe(true)
+  expect(fanRoot.children.find((b) => b.textContent.startsWith('B 33'))!.classes.has('selected')).toBe(false)
 })

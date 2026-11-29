@@ -31,7 +31,7 @@ beforeEach(() => {
 
 it('klucz zawiera photoId i parametry widoku', () => {
   expect(ownImageKey('abc', view, {})).toBe('/own/abc/dss2/color/0/10.0000/20.0000/1.5/480')
-  expect(ownImageKey('abc', view, { survey: 'ps1', mode: 'color', coarser: 2 })).toBe('/own/abc/ps1/color/2/10.0000/20.0000/1.5/480')
+  expect(ownImageKey('abc', view, { survey: 'nsns', mode: 'color', coarser: 2 })).toBe('/own/abc/nsns/color/2/10.0000/20.0000/1.5/480')
 })
 
 it('różne zdjęcia nie dzielą klucza', () => {

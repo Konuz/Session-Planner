@@ -32,7 +32,6 @@ const STRETCH_FILTER_ID = 'framing-stretch'
 const LAYERS: Record<Layer, Required<Pick<SkyImageOptions, 'survey' | 'mode'>> & { label: string; caption: string }> = {
   red: { survey: 'dss2', mode: 'red', label: 'DSS2 czarno-biała', caption: 'DSS2 czerwony' },
   color: { survey: 'dss2', mode: 'color', label: 'DSS2 kolor', caption: 'DSS2 kolor' },
-  ps1: { survey: 'ps1', mode: 'color', label: 'PanSTARRS', caption: 'PanSTARRS' },
   nsns: { survey: 'nsns', mode: 'color', label: 'NSNS true-color (DR0.1)', caption: 'NSNS true-color' },
   nsnsRgb: { survey: 'nsnsRgb', mode: 'color', label: 'NSNS bez Hα (DR0.2)', caption: 'NSNS bez Hα' },
   nsnsOhs: { survey: 'nsnsOhs', mode: 'color', label: 'NSNS OHS (DR0.2)', caption: 'NSNS OHS' },

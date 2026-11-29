@@ -29,10 +29,10 @@ describe('HiPS', () => {
     expect(l.tileOfPixel.every((t) => t >= 0)).toBe(true)
     expect(l.tiles.length).toBeLessThanOrEqual(16)
   })
-  it('PanSTARRS: piksele na południe od −30° poza pokryciem', () => {
-    const l = layoutTan({ raDeg: 100, decDeg: -30, fovDeg: 2, sizePx: 200, order: 6 }, SURVEYS.ps1)
-    expect(l.tileOfPixel[0 * 200 + 100]).toBeGreaterThanOrEqual(0) // górny wiersz, δ ≈ −29°
-    expect(l.tileOfPixel[199 * 200 + 100]).toBe(-1) // dolny wiersz, δ ≈ −31°
+  it('NSNS: piksele na południe od −16° poza pokryciem', () => {
+    const l = layoutTan({ raDeg: 100, decDeg: -16, fovDeg: 2, sizePx: 200, order: 6 }, SURVEYS.nsns)
+    expect(l.tileOfPixel[0 * 200 + 100]).toBeGreaterThanOrEqual(0) // górny wiersz, δ ≈ −15°
+    expect(l.tileOfPixel[199 * 200 + 100]).toBe(-1) // dolny wiersz, δ ≈ −17°
   })
   it('malowanie: kanał R z kontrastem 1,15, paski w lukach, null bez kafelków', () => {
     const l = { sizePx: 16, order: 0, tiles: [5], tileOfPixel: new Int32Array(256).fill(5), colRow: new Uint32Array(256) }

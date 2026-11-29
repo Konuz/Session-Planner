@@ -1,8 +1,8 @@
 // Eksport planu sesji:
-// - CSV wykazu ekspozycji (jeden wiersz na filtr) do arkusza lub ręcznego przeniesienia ustawień;
+// - CSV planu (jeden wiersz na cel) do „Import target” w N.I.N.A. i do arkusza;
 // - formaty RA/Dec/PA wykazu;
 // - pobieranie pliku z przeglądarki.
-import { validExposure, type Exposure } from './exposures'
+import { exposureSeconds, validExposure, type Exposure } from './exposures'
 
 export interface ExposureTarget {
   name: string
@@ -44,19 +44,23 @@ export function formatPa(paDeg: number): string {
   return text.includes('.') ? text : `${text}.0`
 }
 
-export const EXPOSURE_HEADER = 'Order,Target,RA J2000,DEC J2000,PA East deg,Filter,Frames,Exposure seconds,Integration seconds,Start UTC,End UTC,Time zone,Note'
+// Pierwsze cztery kolumny to format mozaiki Telescopius, który „Import target” w N.I.N.A. rozpoznaje
+// po nagłówku „Pane” (RA/DEC J2000, PA od N przez E). Wariant z „Familiar Name” odpada: nowsze N.I.N.A.
+// przy kolumnie „Right Ascension” czytają z niej też deklinację. Pozostałe kolumny N.I.N.A. pomija.
+export const EXPOSURE_HEADER = 'Pane,RA,DEC,Position Angle (East),Exposures,Integration seconds,Start UTC,End UTC,Time zone,Note'
 
 const csvCell = (value: string | number) => `"${String(value).replace(/"/g, '""')}"`
 const safeCsvText = (value: string) => (/^[ \t\r]*[=+\-@]/.test(value) ? `'${value}` : value)
 
-/** Pełny wykaz ekspozycji dla operatora / arkusza. */
+/** Plan jako CSV: jeden wiersz na cel (panel mozaiki), do N.I.N.A. i arkusza. */
 export function exposureCsv(targets: readonly ExposureTarget[], timeZone: string): string {
-  const rows = targets.flatMap((t, i) => t.exposures.map((e) => {
-    if (!validExposure(e)) throw new Error('Uzupełnij poprawnie filtry, liczbę klatek i czas ekspozycji.')
-    return [i + 1, safeCsvText(t.name), formatRa(t.raDeg), formatDec(t.decDeg), formatPa(t.paDeg), safeCsvText(e.filter),
-      e.count, e.seconds, e.count * e.seconds, t.startMs === null ? '' : new Date(t.startMs).toISOString(),
+  const rows = targets.map((t) => {
+    if (!t.exposures.every(validExposure)) throw new Error('Uzupełnij poprawnie filtry, liczbę klatek i czas ekspozycji.')
+    const exposures = t.exposures.map((e) => `${e.filter} ${e.count}×${e.seconds} s`).join('; ')
+    return [safeCsvText(t.name), formatRa(t.raDeg), formatDec(t.decDeg), formatPa(t.paDeg), safeCsvText(exposures),
+      exposureSeconds(t.exposures), t.startMs === null ? '' : new Date(t.startMs).toISOString(),
       t.endMs === null ? '' : new Date(t.endMs).toISOString(), timeZone, safeCsvText(t.note)].map(csvCell).join(',')
-  }))
+  })
   return '\uFEFF' + [EXPOSURE_HEADER, ...rows].join('\r\n') + '\r\n'
 }
 
