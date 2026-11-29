@@ -508,12 +508,12 @@ input[type='checkbox']:checked::after {
   /* Na najwęższych ekranach data schodzi pod lokalizację zamiast poszerzać stronę. */
   .topbar-right { flex-wrap: wrap; }
   .page { padding: 12px; }
+  .sky-grid { grid-template-columns: 1fr; }
 }
 @media (max-width: 400px) {
   /* Pięć zakładek mieści się w wierszu od 300 px, więc zostają na środku bez przewijania. */
   .nav button { padding: 0 6px; }
   .nav button::after { left: 6px; right: 6px; }
-  .sky-grid { grid-template-columns: 1fr; }
 }
 
 /* ---------- Karta obiektu ---------- */
