@@ -46,9 +46,11 @@ import {
   artLevel,
   brighter,
   createStarGL,
-  drawCelestialGrid,
+  drawEquatorialGrid,
+  drawGridLabels,
   drawGround,
   drawMilkyWay,
+  drawPoleMarker,
   getGroundCacheKey,
   groundCanvas,
   overlapsGround,
@@ -184,6 +186,7 @@ export function SkyDome({ playing = false }: Props) {
   const selected = useTarget()
   const horizon = useStore((s) => s.horizon)
   const showGridLabels = useStore((s) => s.showDecLabels)
+  const showEqGrid = useStore((s) => s.showEqGrid)
   const showLines = useStore((s) => s.showLines)
   const showTracks = useStore((s) => s.showTracks)
   const showArt = useStore((s) => s.showArt)
@@ -485,7 +488,6 @@ export function SkyDome({ playing = false }: Props) {
 
     const toScreenHor = (alt: number, az: number) => proj.hor(horizontalToVec({ altDeg: alt, azDeg: az }))
 
-    const polarLabels = isPolarDome ? drawCelestialGrid(uctx, proj, site.latDeg, size, showGridLabels) : null
     if (!isPolarDome) {
       // Siatka wysokości (pierścienie co 20°) i kierunki świata.
       uctx.lineWidth = 1
@@ -513,6 +515,9 @@ export function SkyDome({ playing = false }: Props) {
         }
       }
     }
+    // Siatka RA/Dec: warstwa w każdym widoku, a w widoku biegunowym zamiast siatki wysokości.
+    const eqLabels = isPolarDome || showEqGrid ? drawEquatorialGrid(uctx, proj, size) : null
+    if (eqLabels) drawPoleMarker(uctx, proj, site.latDeg)
     // Południk (N–zenit–S) przerywaną linią.
     uctx.setLineDash([3, 6])
     uctx.strokeStyle = 'rgba(0, 224, 255, 0.22)'
@@ -984,12 +989,8 @@ export function SkyDome({ playing = false }: Props) {
       ctx.lineWidth = 2.5
       ctx.strokeStyle = 'rgba(2, 5, 13, 0.75)'
       ctx.fillStyle = 'rgba(180, 205, 235, 0.78)'
-      if (polarLabels) {
-        for (const { x, y, text } of polarLabels) {
-          ctx.strokeText(text, x + 4, y - 4)
-          ctx.fillText(text, x + 4, y - 4)
-        }
-      } else for (const alt of [0, 20, 40, 60, 80]) {
+      if (eqLabels) drawGridLabels(ctx, eqLabels, size)
+      if (!isPolarDome) for (const alt of [0, 20, 40, 60, 80]) {
         let p: [number, number] | null = null
         if (fullDome) {
           p = toScreenHor(alt, 315)

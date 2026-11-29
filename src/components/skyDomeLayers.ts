@@ -1,6 +1,7 @@
 import { DEG, mulVec, unitVector, type Mat3, type Vec3 } from '../lib/astro'
 import { horizonAltitude, type HorizonPoint } from '../lib/horizon'
 import type { Projector } from '../lib/projection'
+import { equatorialGrid } from '../lib/skyGrid'
 import type { MilkyWay, SkyData } from '../lib/sky'
 import { compileProgram } from '../lib/webgl'
 
@@ -190,27 +191,83 @@ export function polyline(ctx: CanvasRenderingContext2D, pts: Pt[], size: { w: nu
   }
 }
 
-export function drawCelestialGrid(ctx: CanvasRenderingContext2D, proj: Projector, latDeg: number, size: { w: number; h: number }, showDecLabels: boolean) {
+export interface GridLabel { kind: 'ra' | 'dec'; text: string; pts: Pt[] }
+
+/** Siatka RA/Dec (J2000) z krokiem od skali widoku; zwraca podpisy linii głównych do rozmieszczenia nad ziemią. */
+export function drawEquatorialGrid(ctx: CanvasRenderingContext2D, proj: Projector, size: { w: number; h: number }): GridLabel[] {
+  // Środek ekranu w J2000: trzeci wiersz macierzy J2000 → widok (oś „przód”).
+  const m = proj.eqToView
+  const angleAt = (px: number) => (2 * Math.atan(px / (2 * proj.scale))) / DEG
+  const lines = equatorialGrid({
+    raDeg: Math.atan2(m[7], m[6]) / DEG,
+    decDeg: Math.asin(Math.max(-1, Math.min(1, m[8]))) / DEG,
+    cornerDeg: angleAt(Math.hypot(size.w, size.h) / 2),
+    edgeDeg: angleAt(Math.min(size.w, size.h) / 2),
+    pxPerDeg: proj.scale * DEG,
+  })
+  const labels: GridLabel[] = []
+  for (const major of [false, true]) {
+    ctx.lineWidth = major ? 1 : 0.6
+    ctx.strokeStyle = major ? 'rgba(120, 170, 220, 0.3)' : 'rgba(120, 170, 220, 0.15)'
+    ctx.beginPath()
+    for (const line of lines) {
+      if (line.major !== major) continue
+      const pts = line.points.map((p) => proj.eq(p))
+      polyline(ctx, pts, size)
+      if (major) labels.push({ kind: line.kind, text: line.label, pts })
+    }
+    ctx.stroke()
+  }
+  return labels
+}
+
+/**
+ * Podpisy linii głównych tam, gdzie linia wychodzi z widocznego obszaru (krawędź ekranu albo horyzont), bliżej lewej krawędzi (Dec)
+ * albo dołu ekranu (RA); krąg Dec bez wyjścia (okołobiegunowy) dostaje podpis w punkcie najbliższym lewej krawędzi. Bez nachodzenia na inne.
+ */
+export function drawGridLabels(ctx: CanvasRenderingContext2D, labels: GridLabel[], size: { w: number; h: number }) {
+  const placed: [number, number, number, number][] = []
+  const visible = (p: Pt): p is [number, number] =>
+    !!p && p[0] >= 4 && p[0] <= size.w - 4 && p[1] >= 4 && p[1] <= size.h - 4 && !overlapsGround(p[0] - 1, p[1] - 1, p[0] + 1, p[1] + 1)
+  for (const { kind, text, pts } of labels) {
+    const tw = ctx.measureText(text).width
+    const [tx, ty] = kind === 'dec' ? [0, size.h / 2] : [size.w / 2, size.h]
+    const shown = pts.map(visible)
+    const byDistance = (list: [number, number][]) => list.map((p) => ({ p, d: Math.hypot(p[0] - tx, p[1] - ty) })).sort((a, b) => a.d - b.d).map((c) => c.p)
+    const exits: [number, number][] = []
+    const rest: [number, number][] = []
+    pts.forEach((p, i) => {
+      if (!shown[i]) return
+      rest.push(p!)
+      if ((i > 0 && !shown[i - 1]) || (i < pts.length - 1 && !shown[i + 1])) exits.push(p!)
+    })
+    // Podpis nad punktem z prawej, pod nim, potem z lewej (przy horyzoncie od strony nieba).
+    const fits = ([x, y]: [number, number]) => {
+      for (const [ox, oy] of [[4, -4], [4, 13], [-4 - tw, -4], [-4 - tw, 13]]) {
+        const box: [number, number, number, number] = [x + ox - 2, y + oy - 12, x + ox + tw + 3, y + oy + 3]
+        if (box[0] < 4 || box[2] > size.w - 4 || box[1] < 4 || box[3] > size.h - 4) continue
+        if (placed.some((b) => box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1])) continue
+        if (overlapsGround(...box)) continue
+        placed.push(box)
+        ctx.strokeText(text, x + ox, y + oy)
+        ctx.fillText(text, x + ox, y + oy)
+        return true
+      }
+      return false
+    }
+    // Południki zbiegają się w biegunie: bez miejsca przy wyjściu z kadru zostają bez podpisu.
+    byDistance(exits).some(fits) || (kind === 'dec' && byDistance(rest).some(fits))
+  }
+}
+
+/** Znacznik bieguna niebieskiego (bieżącego, bez precesji do J2000) widocznego z szerokości `latDeg`. */
+export function drawPoleMarker(ctx: CanvasRenderingContext2D, proj: Projector, latDeg: number) {
   const sin = Math.sin(latDeg * DEG), cos = Math.cos(latDeg * DEG)
   const toHorizontal: Mat3 = [-sin, 0, cos, 0, 1, 0, cos, 0, sin]
   const project = (angle: number, dec: number) => {
     const direction = mulVec(toHorizontal, unitVector(angle, dec))
     return direction[2] >= 0 ? proj.hor(direction) : null
   }
-  ctx.lineWidth = 1
-  ctx.strokeStyle = 'rgba(120, 150, 200, 0.23)'
-  ctx.beginPath()
-  const labels: { x: number; y: number; text: string }[] = []
-  for (let dec = -80; dec <= 80; dec += 10) {
-    const ring = Array.from({ length: 121 }, (_, i) => project(i * 3, dec))
-    polyline(ctx, ring, size)
-    const p = ring[0]
-    if (p && showDecLabels) labels.push({ x: p[0], y: p[1], text: `DEC ${dec > 0 ? '+' : ''}${dec}°` })
-  }
-  for (let angle = 0; angle < 360; angle += 30) {
-    polyline(ctx, Array.from({ length: 61 }, (_, i) => project(angle, -90 + i * 3)), size)
-  }
-  ctx.stroke()
   const north = latDeg >= 0
   const pole = project(0, north ? 90 : -90)
   if (pole) {
@@ -221,7 +278,6 @@ export function drawCelestialGrid(ctx: CanvasRenderingContext2D, proj: Projector
     ctx.font = '11px ui-monospace, Consolas, monospace'
     ctx.fillText(north ? 'Biegun N' : 'Biegun S', x + 7, y - 5)
   }
-  return labels
 }
 
 export const groundCanvas = typeof document !== 'undefined' ? document.createElement('canvas') : null

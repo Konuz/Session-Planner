@@ -252,6 +252,19 @@ it('linie do galaktyk 3D wracają z zapisu, a nieznana wartość daje domyślne 
   }
 })
 
+it('siatka RA/Dec wraca z zapisu, a brak lub nieznana wartość dają domyślne wyłączenie', async () => {
+  for (const [state, expected] of [[{ showEqGrid: true }, true], [{ showEqGrid: false }, false], [{}, false], [{ showEqGrid: 'tak' }, false]] as const) {
+    vi.resetModules()
+    const json = JSON.stringify({ state, version: 1 })
+    const storage = { getItem: () => json, setItem: vi.fn() }
+    vi.stubGlobal('localStorage', storage)
+    vi.stubGlobal('window', { localStorage: storage })
+    const { useStore } = await import('./store')
+    await Promise.resolve()
+    expect(useStore.getState().showEqGrid).toBe(expected)
+  }
+})
+
 it('wygląd nieba i źródło miniatur wracają z zapisu, a nieznane wartości dają domyślne', async () => {
   for (const [look, source, expected] of [['nsns', 'nsns', ['nsns', 'nsns']], ['nsnsRgb', 'nsnsRgb', ['nsnsRgb', 'nsnsRgb']], ['mgła', 'sdss', ['default', 'dss2']]] as const) {
     vi.resetModules()
