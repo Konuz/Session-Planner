@@ -106,7 +106,8 @@ main() {
   sudo pacman -S --needed "${pkgs[@]}" || die 'pacman nie zainstalował pakietów. Zaktualizuj system (sudo pacman -Syu) i uruchom skrypt ponownie.'
 
   step 'Zależności'
-  npm ci
+  # Systemowa libvips (np. z pakietów pulpitu) każe sharp budować się ze źródeł; bierzemy gotową binarkę.
+  SHARP_IGNORE_GLOBAL_LIBVIPS=1 npm ci
   node -e "import('sharp').then(() => console.log('sharp: OK'))"
 
   step 'Dane z wydania (kopia NSNS i indeks Skyshota)'
