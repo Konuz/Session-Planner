@@ -360,7 +360,9 @@ input[type='checkbox']:checked::after {
   position: sticky;
   top: 0;
   z-index: 30;
-  display: flex;
+  /* Zakładki w środkowej kolumnie: na środku, gdy boki się mieszczą, i nigdy pod lokalizacją ani datą. */
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
   align-items: center;
   gap: 28px;
   height: 72px;
@@ -369,9 +371,9 @@ input[type='checkbox']:checked::after {
   backdrop-filter: blur(10px);
   border-bottom: 1px solid var(--border);
 }
-.brand { display: flex; align-items: center; gap: 12px; color: var(--text); text-decoration: none !important; flex: none; }
+.brand { display: flex; align-items: center; gap: 12px; justify-self: start; color: var(--text); text-decoration: none !important; flex: none; }
 .brand-logo { display: block; width: 140px; height: 64px; margin-top: 4px; object-fit: cover; object-position: center; }
-.nav { position: absolute; left: 50%; transform: translateX(-50%); display: flex; align-items: stretch; height: 100%; gap: 4px; }
+.nav { display: flex; align-items: stretch; align-self: stretch; gap: 4px; }
 .nav button {
   position: relative;
   display: flex;
@@ -411,7 +413,7 @@ input[type='checkbox']:checked::after {
   transition: transform 0.35s var(--ease);
 }
 .nav button.active::after { transform: scaleX(1); }
-.topbar-right { margin-left: auto; display: flex; align-items: center; gap: 10px; }
+.topbar-right { justify-self: end; display: flex; align-items: center; gap: 10px; }
 .picker-button {
   display: flex;
   align-items: center;
@@ -477,25 +479,40 @@ input[type='checkbox']:checked::after {
 .view-enter { animation: view-in 0.45s var(--ease); }
 @keyframes view-in { from { opacity: 0; transform: translateY(8px); } }
 
-/* Pasek górny na węższych monitorach: najpierw podtytuł i tekst odnośnika, potem etykiety zakładek (zostają ikony, poniżej 1620 px). */
+/* Pasek górny na węższych monitorach: najpierw etykiety zakładek (zostają ikony, poniżej 1820 px), potem tekst odnośnika,
+   a poniżej 1240 px zakładki przechodzą do drugiego wiersza. Progi liczone dla najdłuższej nazwy miejsca (170 px),
+   żeby zakładki w jednym wierszu zawsze stały na środku. */
 @media (max-width: 1480px) {
   .topbar { gap: 18px; }
   .home-link span { display: none; }
 }
-@media (max-width: 1620px) {
+@media (max-width: 1820px) {
   .nav button > span:not(.nav-icon) { display: none; }
   .nav button { padding: 0 14px; }
+}
+@media (max-width: 1240px) {
+  /* Logo i lokalizacja z datą w pierwszym wierszu; gdy się nie mieszczą, lokalizacja z datą schodzi niżej, do lewej. */
+  .topbar { display: flex; flex-wrap: wrap; height: auto; padding: 10px 24px; gap: 10px; }
+  .brand { margin-right: auto; }
+  .nav { order: 3; width: 100%; overflow-x: auto; height: 46px; }
+  /* Środek wiersza, a przy przewijaniu bez ucinania pierwszej zakładki (zamiast justify-content: center). */
+  .nav > :first-child { margin-left: auto; }
+  .nav > :last-child { margin-right: auto; }
 }
 @media (max-width: 1180px) {
   .sky-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .sky-grid > .sky-center { grid-column: 1 / -1; order: -1; }
 }
 @media (max-width: 760px) {
-  .topbar { height: auto; flex-wrap: wrap; padding: 10px 14px; gap: 10px; }
-  .nav { position: static; order: 3; width: 100%; overflow-x: auto; height: 46px; transform: none; }
-  .nav button > span:not(.nav-icon) { display: none; }
-  .home-link span { display: none; }
+  .topbar { padding: 10px 14px; }
+  /* Na najwęższych ekranach data schodzi pod lokalizację zamiast poszerzać stronę. */
+  .topbar-right { flex-wrap: wrap; }
   .page { padding: 12px; }
+}
+@media (max-width: 400px) {
+  /* Pięć zakładek mieści się w wierszu od 300 px, więc zostają na środku bez przewijania. */
+  .nav button { padding: 0 6px; }
+  .nav button::after { left: 6px; right: 6px; }
   .sky-grid { grid-template-columns: 1fr; }
 }
 
