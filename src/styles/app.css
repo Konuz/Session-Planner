@@ -1217,18 +1217,29 @@ input[type='checkbox']:checked::after {
 /* Podczas nurkowania obie sceny nie przyjmują sterowania: podpowiedź Space3D nie powinna nachodzić na przejście Obserwatorium. */
 .space-window.is-diving .space-hint { opacity: 0; transition: opacity 0.2s var(--ease); }
 @media (max-width: 900px) {
-  .observatory { padding: 0; }
-  .obs-window { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(300px, 1fr) auto auto auto auto; overflow: auto; }
-  /* Panel rośnie z treścią, a lista ma stałą wysokość: przy sztywnej wysokości panelu stopka nachodziła na listę. */
+  /* Przewija się nakładka, a okno rośnie z treścią: wiersze paneli mają pełną wysokość (w oknie o stałej wysokości
+     dostawały tylko minimum i stopka listy wchodziła na listę), a narożniki karty są na rogach całego okna. */
+  .observatory { display: block; padding: 0; overflow-y: auto; overscroll-behavior: contain; }
+  .obs-window { min-height: 100%; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(300px, 1fr) auto auto auto auto; }
   .obs-aside { grid-column: 1; grid-row: auto; }
   .obs-list { height: 260px; }
   .obs-reference { left: 8px; bottom: 8px; width: 96px; padding: 4px; }
   .obs-reference .label { font-size: 8px; }
   .obs-histogram { grid-column: 1; }
   .obs-legend .faint, .obs-hint { display: none; }
-  /* Okno „Pozycja 3D” w stanie zdjęcia przewija się; panel listy nie może się ścisnąć do nagłówka inspektora. */
-  .space-window.is-photo > .obs-aside { min-height: 320px; }
-  .obs-window.space-window { grid-template-rows: auto auto minmax(330px, 1fr) auto auto auto auto; }
+  /* Okno „Pozycja 3D”: scena ma w stanie zdjęcia tę samą wysokość co w skali (zmierzoną przy wejściu, --stage-h),
+     pasek zostaje pod sceną, a panele są niżej (do przewinięcia). Nurkowanie nie zmienia więc ramki sceny. */
+  .obs-window.space-window { grid-template-rows: auto auto minmax(330px, 1fr) auto auto auto auto auto; }
+  .obs-window.space-window:is(.is-photo, .is-diving) { grid-template-rows: auto auto calc(var(--stage-h, 320px) + 10px) auto auto auto auto auto; }
+  /* Nagłówek tej samej wysokości w obu stanach: bez podtytułu, nadtytuł w jednym wierszu, podsumowanie na dwa wiersze. */
+  .space-window .obs-header .dim { display: none; }
+  .space-window .obs-header .kicker { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .space-window .obs-summary { min-height: calc(2lh + 2px); }
+  .obs-window.space-window > .space-toolbar { grid-row: 4; }
+  .space-window > .obs-aside, .space-window > .photo-editor { grid-row: 5; }
+  .space-window > .obs-histogram { grid-row: 6; }
+  .space-window > .obs-timeline { grid-row: 7; }
+  .space-window > .obs-legend { grid-row: 8; }
   .obs-window.space-window.is-scale.is-editing { grid-template-columns: minmax(0, 1fr); }
-  .space-window > .photo-editor { grid-column: 1; grid-row: 4; }
+  .space-window > .photo-editor { grid-column: 1; }
 }

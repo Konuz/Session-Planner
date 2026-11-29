@@ -70,6 +70,8 @@ function Space3DWindow({ session }: { session: PhotoSession }) {
   const entry = useRef<{ scale: SpaceScale; pose: SpaceDive['spacePose'] } | null>(null)
   const obsScene = useRef<ObservatoryScene | null>(null)
   const [stage, setStage] = useState<HTMLDivElement | null>(null)
+  /** Wysokość sceny w skali przy wejściu w zdjęcie: na telefonie stan zdjęcia ją zachowuje (CSS `--stage-h`). */
+  const [stageHeight, setStageHeight] = useState<number | null>(null)
   const [toolbarSlot, setToolbarSlot] = useState<HTMLDivElement | null>(null)
   const [summary, setSummary] = useState<HTMLDivElement | null>(null)
   const galaxy = settings.scale === 'galaxy'
@@ -135,7 +137,13 @@ function Space3DWindow({ session }: { session: PhotoSession }) {
   }, [handle, sceneGuide])
 
   const startDive = useCallback((direction: DiveDirection) => {
-    if (direction === 'in') setObsVisible(false)
+    if (direction === 'in') {
+      setObsVisible(false)
+      if (stage) setStageHeight(stage.getBoundingClientRect().height)
+    } else {
+      // Na telefonie pasek skal jest pod sceną, a panele niżej: powrót zaczyna się z przewiniętego okna.
+      stage?.closest('.observatory')?.scrollTo({ top: 0, behavior: 'smooth' })
+    }
     const guide = sceneGuide()
     let spacePose = entry.current?.pose ?? null
     if (direction === 'out' && entry.current?.scale !== settings.scale) {
@@ -186,7 +194,7 @@ function Space3DWindow({ session }: { session: PhotoSession }) {
     if (direction === 'in') entry.current = { scale: settings.scale, pose: dive.spacePose }
     diveRef.current = dive
     setMode(direction)
-  }, [activePhoto, handle, sceneGuide, settings.scale, settle])
+  }, [activePhoto, handle, sceneGuide, settings.scale, settle, stage])
 
   function unfold() {
     session.setEditing(false)
@@ -274,7 +282,10 @@ function Space3DWindow({ session }: { session: PhotoSession }) {
     summary={!showPhoto && o ? <strong>{activePhoto && `${o.id} · `}{dist !== null ? `Od Ziemi ≈ ${fmtDistance(dist)}` : 'Odległość od Ziemi nieznana'}</strong> : null}
     className={`space-window ${panels ? 'is-photo' : 'is-scale'}${diving ? ' is-diving' : ''}${editing ? ' is-editing' : ''}`}
     // Panele wsuwają się i zwijają przez całą fazę wejścia danego kierunku (naprzód dłużej niż wstecz).
-    style={diving ? { '--dive-enter': `${DIVE_PHASE_MS[mode].enter}ms` } as CSSProperties : undefined}
+    style={{
+      ...(diving && { '--dive-enter': `${DIVE_PHASE_MS[mode].enter}ms` }),
+      ...(stageHeight !== null && { '--stage-h': `${stageHeight}px` }),
+    } as CSSProperties}
     onClose={close}
   >
     <SpaceToolbar settings={pendingScale ? { ...settings, scale: pendingScale } : settings} onScale={chooseScale} crumb={showPhoto ? activePhoto.name : undefined}
