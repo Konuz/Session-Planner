@@ -213,6 +213,13 @@ it('widok Struktura (szew nurkowania) patrzy na środek całości po rozłożeni
   const portraitDistance = Math.hypot(...portrait.position.map((v, i) => v - portrait.target[i]))
   expect(portraitDistance).toBeCloseTo(Math.hypot(50, 100, 470) / 2 / Math.sin(Math.PI / 9) * 0.9, 9)
 
+  // Wąskie, wysokie płótno (telefon): całość mieści się także w poziomie; szerokie płótno nie zmienia pozy.
+  const radius = Math.hypot(100, 50, 470) / 2
+  const narrow = structureViewPose([{ x: 500, y: 250, distLy: 1e4 }], image, domain, 0.5)
+  const halfH = Math.atan(Math.tan(Math.PI / 9) * 0.5)
+  expect(Math.hypot(...narrow.position.map((v, i) => v - narrow.target[i]))).toBeCloseTo(radius / Math.sin(halfH) * 0.9, 9)
+  expect(structureViewPose([{ x: 500, y: 250, distLy: 1e4 }], image, domain, 1.6)).toEqual(pose)
+
   // Rozległy obłok ze środkiem katalogowym poza kadrem (LDN 1630 w polu IC 434) nie wynosi pozycji ani kamery poza obrys zdjęcia.
   const ic434 = { width: 2798, height: 2827 }
   const { width: w, height: h } = planeSize(ic434)

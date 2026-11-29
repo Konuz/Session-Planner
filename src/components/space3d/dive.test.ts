@@ -75,6 +75,7 @@ it('zdjęcie Obserwatorium rozkłada się dopiero w fazie wejścia', () => {
     setExternal() {}, setInteractive() {},
     setProgress(p: number) { obsProgress.push(p) },
     setPose() {}, setFade() {}, step() {},
+    viewPose: () => ({ position: [0, 0, 100], target: [0, 0, 0] }),
   }
   const space = {
     scene: new THREE.Scene(),

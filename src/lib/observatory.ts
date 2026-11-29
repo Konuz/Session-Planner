@@ -329,9 +329,10 @@ export function earthViewPose(aspect: number): { position: Vec3; target: Vec3 } 
 
 /**
  * Widok „Struktura” (i szew nurkowania z Drogi Mlecznej): skos z przodu i z góry na całość po pełnym rozłożeniu:
- * płaszczyznę zdjęcia, Ziemię i obiekty z odległością. Nie zależy od proporcji płótna (dopasowanie w pionie).
+ * płaszczyznę zdjęcia, Ziemię i obiekty z odległością. Dopasowanie w pionie; na płótnie węższym niż wysokim
+ * (`aspect` < 1, telefon) także w poziomie, inaczej całość wychodzi za boczne krawędzie.
  */
-export function structureViewPose(items: { x: number; y: number; radius?: number; distLy: number | null }[], image: { width: number; height: number }, domain: LogDomain): { position: Vec3; target: Vec3 } {
+export function structureViewPose(items: { x: number; y: number; radius?: number; distLy: number | null }[], image: { width: number; height: number }, domain: LogDomain, aspect = 1): { position: Vec3; target: Vec3 } {
   const { width: w, height: h } = planeSize(image)
   const min: Vec3 = [-w / 2, -h / 2, 0], max: Vec3 = [w / 2, h / 2, EARTH_Z]
   for (const item of items) {
@@ -341,7 +342,9 @@ export function structureViewPose(items: { x: number; y: number; radius?: number
   }
   const target: Vec3 = [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2]
   const radius = Math.hypot(max[0] - min[0], max[1] - min[1], max[2] - min[2]) / 2
-  const distance = radius / Math.sin(OBSERVATORY_FOV * Math.PI / 360) * 0.9
+  const halfV = OBSERVATORY_FOV * Math.PI / 360
+  const half = Math.min(halfV, Math.atan(Math.tan(halfV) * aspect))
+  const distance = radius / Math.sin(half) * 0.9
   const dir = [1.05, 0.62, 0.9], n = Math.hypot(...dir)
   return { target, position: [target[0] + dir[0] / n * distance, target[1] + dir[1] / n * distance, target[2] + dir[2] / n * distance] }
 }

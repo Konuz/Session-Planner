@@ -173,7 +173,8 @@ function Space3DWindow({ session }: { session: PhotoSession }) {
     const dive = new SpaceDive({
       direction, space: handle, guide,
       observatory: () => obsScene.current,
-      seam: structureViewPose(items, activePhoto, domain),
+      // Szew w proporcjach płótna sceny 3D: w pierwszej części nurkowania panele są schowane (na telefonie płótno wysokie).
+      seam: structureViewPose(items, activePhoto, domain, handle.camera.aspect),
       markerTargets,
       seamProgress,
       imageAspect: activePhoto.height / activePhoto.width,

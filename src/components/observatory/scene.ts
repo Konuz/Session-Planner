@@ -620,7 +620,7 @@ export class ObservatoryScene {
     if (view === 'earth') return earthViewPose(this.camera.aspect)
     if (view === 'structure') {
       // Ta sama poza co szew nurkowania z Drogi Mlecznej (widoczne obiekty, pełne rozłożenie).
-      return structureViewPose(this.items.filter((item) => this.visible.has(item.id)), this.image, this.domain)
+      return structureViewPose(this.items.filter((item) => this.visible.has(item.id)), this.image, this.domain, this.camera.aspect)
     }
     const box = this.bounds(true)
     const center = box.getCenter(new THREE.Vector3())

@@ -156,7 +156,8 @@ export class SpaceDive {
     if (f.phase !== this.phase) {
       this.phase = f.phase
       // Naprzód kamera Obserwatorium zostaje w widoku Struktura (wsuwają się tylko panele); wstecz wraca do niego z bieżącej pozy.
-      if (f.phase === 'enter' && obs) this.obsEnd = this.o.direction === 'in' ? seam : obs.getPose()
+      // Naprzód koniec liczymy w każdej klatce: wsuwane panele zmieniają proporcje płótna (na telefonie z wysokiego na szerokie).
+      if (f.phase === 'enter' && obs) this.obsEnd = this.o.direction === 'in' ? null : obs.getPose()
       // W fazie wejścia scena 3D zostaje w stanie końca nurkowania: wygaszona i przerysowana, żeby przy powrocie
       // nie prześwitywała stara klatka spod przezroczystego płótna Obserwatorium.
       if (f.phase === 'enter') {
@@ -262,7 +263,7 @@ export class SpaceDive {
     obs.setInteractive(false)
     obs.setProgress(this.o.seamProgress * photoProgress)
     if (phase === 'enter') {
-      const end = this.obsEnd ?? seam
+      const end = this.obsEnd ?? obs.viewPose('structure')
       const t = ease(k)
       const pose = lerpPose(seam, { ...end, up: UP }, t)
       obs.setPose(pose.position, pose.target)
