@@ -31,6 +31,7 @@ import { altitudeTrack, localHourTicks, nightGrid } from '../lib/night'
 import { loadOutlines, pointInOutline, polygonArea, type Outline } from '../lib/outlines'
 import { affineFrom3, FULL_DOME, makeProjector, type View } from '../lib/projection'
 import { loadMilkyWay, loadSky, type MilkyWay, type SkyData } from '../lib/sky'
+import { clampFov, pannedView, pinchedView, twoFingers, type TwoFingers } from '../lib/skyGesture'
 import { useCatalog, useNight, useSite, useTarget, useTime } from '../state/data'
 import { measureSince, perfNow } from '../lib/perf'
 import { useStore } from '../state/store'
@@ -169,7 +170,11 @@ export function SkyDome({ playing = false }: Props) {
   const lockStart = useRef(0)
   const artCache = useRef(new Map<string, HTMLImageElement>())
   const starGL = useRef<StarGL | null>(null)
-  const drag = useRef<{ x: number; y: number; view: View; moved: boolean } | null>(null)
+  // `touch`: jeden palec nie przesuwa nieba (przewija stronę), tylko wybiera obiekt stuknięciem.
+  const drag = useRef<{ x: number; y: number; view: View; moved: boolean; touch?: boolean } | null>(null)
+  // Palce na kopule i gest dwoma palcami (przesunięcie + przybliżenie) od widoku z chwili położenia drugiego palca.
+  const touchPts = useRef(new Map<number, { x: number; y: number }>())
+  const pinch = useRef<{ view: View; start: TwoFingers } | null>(null)
 
   const site = useSite()
   const time = useTime()
@@ -1171,6 +1176,20 @@ export function SkyDome({ playing = false }: Props) {
     return fd
   }
 
+  /** Przerwane przeciąganie (nieba albo ramki) bez zapisu nowego miejsca. */
+  const cancelDrags = () => {
+    drag.current = null
+    frameDrag.current = null
+    latestDragCenter.current = null
+    setDragCenter(null)
+  }
+
+  /** Palec zdjęty z kopuły: z dwóch zostaje jeden, więc gest dwoma palcami się kończy. */
+  const endTouch = (id: number) => {
+    if (!touchPts.current.delete(id)) return
+    if (touchPts.current.size < 2) pinch.current = null
+  }
+
   /** Środek wpisany ręcznie: ramka przechodzi tam, a widok podąża, gdy nowe miejsce jest poza ekranem. */
   const applyFrameCoordinates = (c: Equatorial) => {
     setFreeField(c)
@@ -1192,6 +1211,19 @@ export function SkyDome({ playing = false }: Props) {
     const rect = overlayRef.current!.getBoundingClientRect()
     const x = e.clientX - rect.left
     const y = e.clientY - rect.top
+    if (e.pointerType === 'touch' && touchPts.current.has(e.pointerId)) {
+      touchPts.current.set(e.pointerId, { x, y })
+      const p = pinch.current
+      if (p && touchPts.current.size >= 2) {
+        const [a, b] = touchPts.current.values()
+        anim.current = null
+        const minFov = skySurvey === 'nsnsOhs' ? NSNS_NARROWBAND_MIN_FOV : MIN_FOV
+        scheduleView(pinchedView(p.view, p.start, twoFingers(a, b), radius, minFov))
+        return
+      }
+    }
+    // Palec, który został po geście dwoma palcami, nie pokazuje dymków.
+    if (e.pointerType === 'touch' && !frameDrag.current && !drag.current) return
     const fd = frameDrag.current
     if (fd) {
       if (!fd.moved && Math.abs(x - fd.x) + Math.abs(y - fd.y) <= 3) return
@@ -1205,14 +1237,9 @@ export function SkyDome({ playing = false }: Props) {
       const dx = x - drag.current.x
       const dy = y - drag.current.y
       if (Math.abs(dx) + Math.abs(dy) > 3) drag.current.moved = true
-      if (drag.current.moved) {
+      if (drag.current.moved && !drag.current.touch) {
         anim.current = null
-        const degPerPx = drag.current.view.fovDeg / (radius * 2)
-        scheduleView({
-          ...drag.current.view,
-          azDeg: (drag.current.view.azDeg - dx * degPerPx / Math.max(0.2, Math.cos(drag.current.view.altDeg * DEG)) + 360) % 360,
-          altDeg: Math.max(-20, Math.min(90, drag.current.view.altDeg + dy * degPerPx)),
-        })
+        scheduleView(pannedView(drag.current.view, dx, dy, radius))
       }
       return
     }
@@ -1251,8 +1278,7 @@ export function SkyDome({ playing = false }: Props) {
     anim.current = null
     const base = pendingView.current ?? viewRef.current
     const minFov = skySurvey === 'nsnsOhs' ? NSNS_NARROWBAND_MIN_FOV : MIN_FOV
-    const fovDeg = Math.max(Math.min(minFov, base.fovDeg), Math.min(184, target))
-    scheduleView(fovDeg >= 184 ? FULL_DOME : { ...base, fovDeg })
+    scheduleView(clampFov(base, target, minFov))
   }
 
   // Rolka myszy przybliża tylko nad kopułą: nasłuch nie-pasywny, żeby zablokować przewijanie strony.
@@ -1260,11 +1286,25 @@ export function SkyDome({ playing = false }: Props) {
   setFovRef.current = setFov
   const viewRef = useRef(view)
   viewRef.current = view
+  const overFrameRef = useRef(overFrame)
+  overFrameRef.current = overFrame
   useEffect(() => {
     const el = stageRef.current
     if (!el) return
     const onMouseDown = (e: MouseEvent) => {
       if (e.button === 1) e.preventDefault()
+    }
+    // Dotyk: jeden palec przewija stronę (touch-action w CSS), dwa palce przesuwają i przybliżają niebo.
+    // Gest dwoma palcami i przeciąganie odpiętej ramki blokują przewijanie, więc nasłuch jest nie-pasywny.
+    const onTouchStart = (e: TouchEvent) => {
+      const overlay = overlayRef.current
+      if (e.touches.length !== 1 || e.target !== overlay || !overlay) return
+      const rect = overlay.getBoundingClientRect()
+      const t = e.touches[0]
+      if (overFrameRef.current(t.clientX - rect.left, t.clientY - rect.top)) e.preventDefault()
+    }
+    const onTouchMove = (e: TouchEvent) => {
+      if (e.touches.length >= 2 && e.cancelable) e.preventDefault()
     }
     const onWheel = (e: WheelEvent) => {
       e.preventDefault()
@@ -1273,9 +1313,13 @@ export function SkyDome({ playing = false }: Props) {
     }
     el.addEventListener('mousedown', onMouseDown)
     el.addEventListener('wheel', onWheel, { passive: false })
+    el.addEventListener('touchstart', onTouchStart, { passive: false })
+    el.addEventListener('touchmove', onTouchMove, { passive: false })
     return () => {
       el.removeEventListener('mousedown', onMouseDown)
       el.removeEventListener('wheel', onWheel)
+      el.removeEventListener('touchstart', onTouchStart)
+      el.removeEventListener('touchmove', onTouchMove)
     }
   }, [])
 
@@ -1303,7 +1347,8 @@ export function SkyDome({ playing = false }: Props) {
         role="img"
         aria-label={`Niebo${selected ? freeRoam ? `, ${FREE_ROAM_LABEL.toLowerCase()}` : `, wybrany obiekt ${selected.id}` : ''}`}
         onPointerMove={onPointerMove}
-        onPointerLeave={() => {
+        onPointerLeave={(e) => {
+          endTouch(e.pointerId)
           setHoverCon(null)
           setHoverOutline(null)
           setHoverDepth(null)
@@ -1311,17 +1356,26 @@ export function SkyDome({ playing = false }: Props) {
           drag.current = null
           if (frameDrag.current) finishFrameDrag()
         }}
-        onPointerCancel={() => {
-          drag.current = null
-          frameDrag.current = null
-          latestDragCenter.current = null
-          setDragCenter(null)
+        onPointerCancel={(e) => {
+          endTouch(e.pointerId)
+          cancelDrags()
         }}
         onPointerDown={(e) => {
           const rect = overlayRef.current!.getBoundingClientRect()
           const x = e.clientX - rect.left
           const y = e.clientY - rect.top
           ;(e.target as HTMLElement).setPointerCapture(e.pointerId)
+          const touch = e.pointerType === 'touch'
+          if (touch) {
+            touchPts.current.set(e.pointerId, { x, y })
+            if (touchPts.current.size >= 2) {
+              // Drugi palec: koniec stuknięcia i przeciągania ramki, dalej gest dwoma palcami.
+              cancelDrags()
+              const [a, b] = touchPts.current.values()
+              pinch.current = { view: pendingView.current ?? view, start: twoFingers(a, b) }
+              return
+            }
+          }
           if (frame && overFrame(x, y)) {
             anim.current = null
             // Podczas przeciągania ramki bez dymków i postaci gwiazdozbioru spod kursora.
@@ -1329,9 +1383,10 @@ export function SkyDome({ playing = false }: Props) {
             frameDrag.current = { x, y, grabDx: frame.fp[0] - x, grabDy: frame.fp[1] - y, moved: false }
             return
           }
-          drag.current = { x, y, view, moved: false }
+          drag.current = { x, y, view, moved: false, touch }
         }}
         onPointerUp={(e) => {
+          endTouch(e.pointerId)
           // Kliknięcie bez ruchu (także w ramce) wybiera obiekt pod kursorem, jak dotąd. Wyjątek: kliknięcie w odpiętą ramkę
           // na bieżącym obiekcie nie wybiera go ponownie (to przypięłoby ramkę i przeleciało do obiektu).
           const fd = frameDrag.current ? finishFrameDrag() : null
