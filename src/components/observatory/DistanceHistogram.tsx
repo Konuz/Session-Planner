@@ -1,4 +1,4 @@
-import { useId, useMemo, useRef, useState } from 'react'
+import { useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import { HISTOGRAM_BOTTOM, HISTOGRAM_HEIGHT, HISTOGRAM_TOP, depthFraction, distanceAt, histogramCurve, type Histogram, type LogDomain } from '../../lib/observatory'
 import { fmtDistance } from '../../lib/format'
 
@@ -9,12 +9,14 @@ interface Props {
   onRange(range: [number, number] | null): void
   /** Odległość zaznaczonego obiektu (znacznik nad histogramem). */
   marker: number | null
+  /** Treść pod histogramem w tym samym oknie (przyciski i suwak rozkładania zdjęcia). */
+  children?: ReactNode
 }
 
 const STEPS = 1000
 
 /** Rozkład odległości w skali log.; przeciągnięcie wybiera przedział, dwuklik go usuwa. Suwaki „od/do” dla klawiatury. */
-export function DistanceHistogram({ histogram, domain, range, onRange, marker }: Props) {
+export function DistanceHistogram({ histogram, domain, range, onRange, marker, children }: Props) {
   const svgRef = useRef<SVGSVGElement>(null)
   const [drag, setDrag] = useState<number | null>(null)
   const uid = useId().replace(/[^a-zA-Z0-9_-]/g, '')
@@ -71,5 +73,6 @@ export function DistanceHistogram({ histogram, domain, range, onRange, marker }:
       <input type="range" min={0} max={STEPS} value={Math.round(hi * STEPS)} aria-label="Zakres odległości: do" aria-valuetext={fmtDistance(distanceAt(hi, domain))}
         onChange={(e) => select(lo, Math.max(Number(e.target.value) / STEPS, lo))} />
     </div>
+    {children}
   </div>
 }
