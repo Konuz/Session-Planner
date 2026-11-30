@@ -46,7 +46,7 @@
 * **Backend (`server/`):** Native Node.js 24 HTTP server (`node:http`, running `.ts` files directly without bundling), `sharp` for image decoding and HiPS tile transcoding, `fast-xml-parser` for NED VOTable responses, and `worker_threads` for off-thread black-border mask detection.
 * **Optional Local Tools:**
   * **Skyshot (`scripts/skyshot-bridge`)** — Rust CLI wrapper around `skyshot-solver` created by [ashtree74](https://github.com/ashtree74) for local plate solving.
-  * **Astro-Regressor (`astro-regressor-main`, `scripts/regressor/cut_distance.py`)** by **Kacper Kania ([@kacperkan](https://github.com/kacperkan))** — persistent Python worker (managed via `pixi`) estimating unverified cutout distances in the background when catalog measurements are absent.
+  * **Astro-Regressor (`astro-regressor-main`, `scripts/regressor/cut_distance.py`)** by **Kacper Kania ([@kacperkan](https://github.com/kacperkan))**, [github.com/kacperkan/astro-regressor](https://github.com/kacperkan/astro-regressor) — persistent Python worker (managed via `pixi`) estimating unverified cutout distances in the background when catalog measurements are absent. The library estimates distances from sky coordinates, astrometry and photometry, routing each object type to its own estimator: galaxies and quasars via Cosmicflows-4 and SDSS DR17 redshifts; single stars via Gaia DR3 (Bailer-Jones) with Hipparcos-2 fallback; open clusters and H II regions via Gaia phase-space membership and a hierarchical parallax fit; dark nebulae and globules via foreground/background extinction jumps (Gaia + 2MASS/AllWISE), abstaining when evidence is insufficient; missing-band cases via an Extreme Deconvolution mixture model and a $k$-NN regressor. Standalone, it is also a CLI (`pixi run distance <object>`) that saves an interactive HTML report per target (Aladin Lite sky viewer with Gaia members, Plotly diagnostics: proper-motion diagram, distance histogram, extinction profile, CMD, parallax vs. distance) and an evaluation/ablation suite (`pixi run evaluate`). Its results are shown only as candidates marked "unverified", after the catalog distance chain.
 
 ---
 
@@ -289,7 +289,7 @@ Catalog and 3D Observatory distances come from a **SIMBAD**-cross-checked chain 
 `public/data/outlines.json` provides multi-level nebula contours:
 
 * **Bright Nebulae & Emission Regions:** **OpenNGC outlines** — Mattia Verga ([github.com/mattiaverga/OpenNGC/tree/v20260501/outlines](https://github.com/mattiaverga/OpenNGC/tree/v20260501/outlines)), drawn on DSS2 imagery in Aladin (CDS, Strasbourg) under **CC BY-SA 4.0** *(modified: levels 2–3 plus level 1 for outlines with radius $\ge 2^\circ$, matched region rings to catalog objects, simplified via Douglas-Peucker to $0.005^\circ$)*.
-* **Dark Nebulae (`LDN`, `B`) & Dust Complexes (`scripts/data/dark-outlines.json`):** outlines segmented in-project from dust extinction/emission maps and Meta **SAM 3** mask fits over:
+* **Dark Nebulae (`LDN`, `B`) & Dust Complexes (`scripts/data/dark-outlines.json`):** outlines segmented in-project from dust extinction/emission maps, with boundaries selected manually over:
   * **Planck** (353 / 857 GHz, ESA / NASA SkyView),
   * **IRIS** (100 µm, Miville-Deschênes & Lagache 2005),
   * **Dobashi Dark Cloud Atlas** (Dobashi et al. 2005, *PASJ* 57, S1; Dobashi 2011, *PASJ* 63, S1),
