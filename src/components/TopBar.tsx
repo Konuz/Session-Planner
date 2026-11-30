@@ -115,7 +115,7 @@ function LocationPicker() {
   }
 
   return (
-    <div ref={ref} style={{ position: 'relative' }}>
+    <div ref={ref} className="location-picker" style={{ position: 'relative' }}>
       <button className="picker-button" onClick={() => setOpen((o) => !o)} aria-expanded={open} title="Miejsce obserwacji">
         <span style={{ maxWidth: 170, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{location.name}</span>
       </button>
@@ -227,7 +227,7 @@ function DatePicker() {
       <button className="picker-button icon-button" style={{ justifyContent: 'center' }} title="Poprzednia noc" onClick={() => setDate(addDays(date, -1))}>
         ‹
       </button>
-      <div ref={ref} style={{ position: 'relative', margin: '0 -1px' }}>
+      <div ref={ref} className="date-picker" style={{ position: 'relative', margin: '0 -1px' }}>
         <button className="picker-button" onClick={() => setOpen((o) => !o)} aria-expanded={open} title="Noc obserwacyjna (data wieczoru)">
           <span className="figures">{label}</span>
         </button>
@@ -284,7 +284,11 @@ export function TopBar() {
   return (
     <header className="topbar">
       <a className="brand" href="https://www.konuzastro.pl" title="Wróć do galerii konuzastro.pl">
-        <img className="brand-logo" src="/michal-kania-logo.jpg" alt="Michał Kania Astrophotography" />
+        {/* Na telefonie sama galaktyka z logo (kadr michal-kania-logo.jpg: x 268–508, y 229–379), obok miejsca i daty. */}
+        <picture>
+          <source media="(max-width: 760px)" srcSet="/michal-kania-galaxy.webp" />
+          <img className="brand-logo" src="/michal-kania-logo.jpg" alt="Michał Kania Astrophotography" />
+        </picture>
       </a>
       <nav className="nav" aria-label="Widoki">
         {TABS.map(({ id, label }) => (

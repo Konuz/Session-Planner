@@ -502,8 +502,16 @@ input[type='checkbox']:checked::after {
 }
 @media (max-width: 760px) {
   .topbar { padding: 10px 14px; }
-  /* Na najwęższych ekranach data schodzi pod lokalizację zamiast poszerzać stronę. */
-  .topbar-right { flex-wrap: wrap; }
+  /* Telefon: sama galaktyka z logo (64 × 40 px, wysokość przycisków) w jednym wierszu z miejscem i datą. Nazwa miejsca
+     skraca się wielokropkiem; gdy zostałoby jej mniej niż 96 px, data schodzi pod miejsce zamiast poszerzać stronę. */
+  .brand { margin-right: 0; align-self: flex-start; }
+  .brand-logo { width: 64px; height: 40px; margin-top: 0; }
+  .topbar-right { flex: 1 1 0; min-width: 0; flex-wrap: wrap; }
+  .location-picker { flex: 1 1 96px; min-width: 0; max-width: max-content; }
+  .location-picker > .picker-button { width: 100%; }
+  /* Okienka miejsca i daty na szerokość ekranu: w pionie tuż pod swoim przyciskiem (położenie statyczne przy top: auto),
+     w poziomie od krawędzi paska (backdrop-filter paska jest blokiem zawierającym dla position: fixed). */
+  .location-picker > .popover, .date-picker > .popover { position: fixed; top: auto; left: 12px; right: 12px; width: auto; margin-top: 6px; }
   .page { padding: 12px; }
   .sky-grid { grid-template-columns: 1fr; }
 }
