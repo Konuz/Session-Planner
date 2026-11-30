@@ -870,9 +870,14 @@ input[type='checkbox']:checked::after {
 .thumb-credit { position: absolute; left: 8px; bottom: 8px; z-index: 2; padding: 3px 6px; background: rgba(0, 0, 0, 0.6); color: var(--text-dim); font: 9px var(--mono); letter-spacing: 0.04em; pointer-events: none; }
 .obj-card .body { padding: 10px 12px 12px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .obj-card .title { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
-.obj-card .title b { font: 700 14px var(--mono); white-space: nowrap; }
+/* Na wąskiej karcie skraca się rodzaj (kolor zostaje), a oznaczenie tylko wtedy, gdy samo jest szersze niż karta
+   (przy wspólnym kurczeniu oznaczenie traciło ułamek piksela i dostawało wielokropek). */
+.obj-card .title b { flex: none; max-width: 100%; font: 700 14px var(--mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.obj-card .title .type-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .obj-card .name { font-size: 12.5px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-height: 18px; }
-.obj-card .meta { display: flex; justify-content: space-between; font: 11px var(--mono); color: var(--text-dim); }
+.obj-card .meta { display: flex; justify-content: space-between; gap: 8px; font: 11px var(--mono); color: var(--text-dim); }
+.obj-card .meta > span { white-space: nowrap; }
+.obj-card .meta > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .obj-card .in-plan { position: absolute; top: 8px; left: 8px; color: var(--accent); background: rgba(0, 0, 0, 0.8); border: 1px solid rgba(0, 224, 255, 0.3); padding: 3px; display: flex; z-index: 2; pointer-events: none; }
 /* Rodzaj obiektu jak kategoria na karcie galerii: mono 10 px, wersaliki, kolor rodzaju. */
 .type-label { font: 10px var(--mono); letter-spacing: 0.06em; text-transform: uppercase; white-space: nowrap; }

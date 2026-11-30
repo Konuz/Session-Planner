@@ -215,7 +215,8 @@ export default function CatalogView() {
     ro.observe(el)
     return () => ro.disconnect()
   }, [])
-  const cols = Math.max(1, Math.floor((width + 14) / (196 + 14)))
+  // Co najmniej dwie karty w rzędzie (telefon); szerzej tyle kart po ≥ 196 px, ile się zmieści.
+  const cols = Math.max(2, Math.floor((width + 14) / (196 + 14)))
   const cardW = (width - 14 * (cols - 1)) / cols
   const rowH = cardW + 118
   const rows = Math.ceil(list.length / cols)
