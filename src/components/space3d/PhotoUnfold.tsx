@@ -1,6 +1,7 @@
 // Lista obiektów zdjęcia we Wszechświecie lokalnym: wirtualizowana lista według odległości z wyszukiwaniem i wybrany
 // obiekt z przelotem kamery do jego znacznika. Scena (stożek pola i znaczniki jak w Drodze Mlecznej): photoGuide.ts.
 import { useVirtualizer } from '@tanstack/react-virtual'
+import { ChevronDown, ChevronUp } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { fmtDistance, fmtDistanceRange } from '../../lib/format'
 import { cutsInThreeD, distanceSummary, photoCropSquare, type PhotoCut, type PhotoProject } from '../../lib/photo'
@@ -51,6 +52,8 @@ export function PhotoUnfold({ session, guideRef, scale, visible = true }: Props)
   const { project, editing, activeId, setActiveId } = session
   const [query, setQuery] = useState('')
   const [zoomed, setZoomed] = useState(false)
+  // Zwinięty panel: tylko nagłówek z licznikiem; stan zostaje przy zmianie skali, edycji i stanie zdjęcia (komponent żyje dalej).
+  const [collapsed, setCollapsed] = useState(false)
   const cuts = useMemo(() => cutsInThreeD(project?.cuts ?? []).sort((a, b) => a.distLy! - b.distLy! || a.id.localeCompare(b.id)), [project?.cuts])
   const needle = query.trim().toLocaleLowerCase()
   const shown = useMemo(() => needle ? cuts.filter((cut) => cut.id.toLocaleLowerCase().includes(needle)) : cuts, [cuts, needle])
@@ -74,17 +77,25 @@ export function PhotoUnfold({ session, guideRef, scale, visible = true }: Props)
     }
   }
 
-  return <aside className="photo-window-panel" aria-label="Obiekty zdjęcia w przestrzeni">
+  const toggleLabel = collapsed ? 'Rozwiń okno obiektów zdjęcia' : 'Zwiń okno obiektów zdjęcia'
+  return <aside className={`photo-window-panel${collapsed ? ' is-collapsed' : ''}`} aria-label="Obiekty zdjęcia w przestrzeni">
     <div className="pw-heading">
-      <span className="pw-eyebrow">OBIEKTY ZDJĘCIA</span>
+      <div className="pw-heading-close">
+        <span className="pw-eyebrow">OBIEKTY ZDJĘCIA</span>
+        <button type="button" className="close-button pw-collapse" aria-expanded={!collapsed} aria-label={toggleLabel} title={toggleLabel} onClick={() => { hover(null); setCollapsed(!collapsed) }}>
+          {collapsed ? <ChevronDown size={17} aria-hidden /> : <ChevronUp size={17} aria-hidden />}
+        </button>
+      </div>
       <strong>{cuts.length} {cuts.length === 1 ? 'obiekt' : 'obiektów'} w przestrzeni</strong>
       {cuts.length > 0 && <span className="pw-meta">≈ {fmtDistanceRange(cuts[0].distLy!, cuts[cuts.length - 1].distLy!)}</span>}
     </div>
-    {cuts.length > 6 && <input className="pw-search" type="search" placeholder="Znajdź obiekt…" aria-label="Znajdź obiekt na zdjęciu" value={query} onChange={(e) => setQuery(e.target.value)} />}
-    {shown.length > 0 && <ObjectList cuts={shown} project={project} activeId={activeId} onChoose={setActiveId} onHover={hover} />}
-    {cuts.length > 0 && !shown.length && <p className="pw-note">Brak obiektów pasujących do wyszukiwania.</p>}
-    {active && <SelectedObjectCard thumb={<CutPreview project={project} cut={active} />} id={active.id} distLy={active.distLy}
-      summary={distanceSummary(active)} zoomed={zoomed} onZoom={toggleZoom} object={byId?.get(active.id)} hideMissingDescription />}
-    {!cuts.length && <p className="pw-note">Włącz wycinki z ustaloną odległością w edytorze, aby pokazać zdjęcie w przestrzeni.</p>}
+    {!collapsed && <>
+      {cuts.length > 6 && <input className="pw-search" type="search" placeholder="Znajdź obiekt…" aria-label="Znajdź obiekt na zdjęciu" value={query} onChange={(e) => setQuery(e.target.value)} />}
+      {shown.length > 0 && <ObjectList cuts={shown} project={project} activeId={activeId} onChoose={setActiveId} onHover={hover} />}
+      {cuts.length > 0 && !shown.length && <p className="pw-note">Brak obiektów pasujących do wyszukiwania.</p>}
+      {active && <SelectedObjectCard thumb={<CutPreview project={project} cut={active} />} id={active.id} distLy={active.distLy}
+        summary={distanceSummary(active)} zoomed={zoomed} onZoom={toggleZoom} object={byId?.get(active.id)} hideMissingDescription />}
+      {!cuts.length && <p className="pw-note">Włącz wycinki z ustaloną odległością w edytorze, aby pokazać zdjęcie w przestrzeni.</p>}
+    </>}
   </aside>
 }

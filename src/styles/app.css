@@ -614,6 +614,7 @@ input[type='checkbox']:checked::after {
 .photo-window-panel { position: absolute; top: 12px; right: 12px; z-index: 4; display: flex; flex-direction: column; gap: 9px; width: 264px; max-height: calc(100% - 100px); padding: 12px; overflow-y: auto; border: 1px solid var(--border-strong); background: var(--card); font-size: 11px; }
 .pw-heading { display: grid; gap: 3px; }
 .pw-heading-close { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.pw-collapse { flex: none; }
 /* Opis z Wikipedii pod odległością wybranego obiektu (jak w szczegółach obiektu). */
 .pw-selection .pw-description { display: grid; gap: 6px; margin: 0; font-size: 11px; line-height: 1.55; color: var(--text-2); }
 .pw-selection .pw-description p { font-size: 11px; line-height: 1.55; color: var(--text-2); }
@@ -641,6 +642,8 @@ input[type='checkbox']:checked::after {
 @media (max-width: 700px) {
   .photo-window-panel { top: 8px; right: 8px; width: 200px; padding: 8px; max-height: calc(100% - 150px); }
   .pw-selected .pw-thumb { width: 96px; height: 96px; }
+  .pw-collapse { width: 24px; height: 24px; padding: 3px; }
+  .pw-collapse svg { width: 14px; height: 14px; }
   .pw-note { display: none; }
 }
 .photo-controls { position: absolute; bottom: 12px; left: 12px; right: 12px; z-index: 5; padding: 8px 10px; border: 1px solid var(--border-strong); background: var(--card); }

@@ -49,6 +49,13 @@ it('wybrany obiekt ma odległość i ikonę przybliżenia bez przycisków Przybl
   expect(html).not.toContain('Źródło odległości')
 })
 
+it('ma przycisk zwijania okna, domyślnie rozwiniętego', () => {
+  const html = render({ activeId: 'M 81' })
+  expect(html).toContain('aria-expanded="true"')
+  expect(html).toContain('aria-label="Zwiń okno obiektów zdjęcia"')
+  expect(html).toContain('aria-label="Obiekty zdjęcia według odległości"')
+})
+
 it('znika w edycji wycinków, poza skalą i bez projektu', () => {
   expect(render({ editing: true })).toBe('')
   expect(render({}, false)).toBe('')
