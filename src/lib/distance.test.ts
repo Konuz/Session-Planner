@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import type { DSO } from './catalog'
-import { cutDistance, hasDistance, illuminatorDistance, isStarOtype, newestCutMeasurement, NO_DISTANCE, redshiftDistance, refreshCutDistances, regressorDistance, regressorEligible, regressorPollDelay, simbadId, type DistanceInfo, type RegressorPollState } from './distance'
+import { cutDistance, hasDistance, illuminatorDistance, isStarOtype, newestCutMeasurement, NO_DISTANCE, redshiftDistance, refreshCutDistances, regressorDistance, regressorEligible, regressorPollDelay, regressorProgress, simbadId, type DistanceInfo, type RegressorPollState } from './distance'
 import type { PhotoCut, PhotoStar } from './photo'
 
 const LY_PER_PC = 3.26156
@@ -157,4 +157,17 @@ it('odpytuje regresor często przy liczonym wycinku, rzadziej w kolejce, a po b�
   expect(series(120_000, ['queued'])).toEqual([15_000])
   expect(series(120_000, ['running'])).toEqual([3000])
   expect(series(null, ['error'])).toEqual([15_000])
+})
+
+it('liczy postęp regresora z zakończonych zadań i z tych, na które wycinki nadal czekają', () => {
+  const jobs = new Map([
+    ['A', { status: 'done' }], // odległość z regresora: wycinek już nie jest celem
+    ['B', { status: 'done' }], // odmowa: nadal cel
+    ['C', { status: 'running' }],
+    ['D', { status: 'queued' }],
+    ['E', { status: 'queued' }], // odległość z gwiazdy oświetlającej: zadanie zbędne
+    ['F', { status: 'error' }],
+  ])
+  expect(regressorProgress(jobs, new Set(['B', 'C', 'D', 'F']))).toEqual({ done: 3, total: 5 })
+  expect(regressorProgress(new Map(), new Set(['A']))).toEqual({ done: 0, total: 0 })
 })

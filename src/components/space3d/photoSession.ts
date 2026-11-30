@@ -1,7 +1,7 @@
 // Sesja zdjęcia okna „Pozycja 3D”: odczyt i zapis w IndexedDB, astrometria nowego zdjęcia, edycja wycinków
 // i gwiazdy Gaia. Wspólna dla Drogi Mlecznej, Wszechświata lokalnego i Obserwatorium.
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { cutDistance, refreshCutDistances, regressorDistance, regressorEligible, regressorPollDelay, type RegressorPollState, type RegressorResult } from '../../lib/distance'
+import { cutDistance, refreshCutDistances, regressorDistance, regressorEligible, regressorPollDelay, regressorProgress, type RegressorPollState, type RegressorResult } from '../../lib/distance'
 import { fieldOfView } from '../../lib/observatory'
 import { mergePhotoCatalogCuts, type PhotoCatalogResult, type PhotoCut, type PhotoProject, type PhotoStars } from '../../lib/photo'
 import { hasUnsavedPhoto, photoImageUrl, readPhoto, writePhoto } from '../../lib/photoStorage'
@@ -9,7 +9,8 @@ import { useCatalog } from '../../state/data'
 
 const saveFailure = 'Nie udało się zapisać zmian zdjęcia. Ponów zapis przed zamknięciem aplikacji.'
 
-export type StarsStatus = { status: 'idle' | 'loading' | 'error'; message?: string }
+/** `since`: chwila wysłania zapytania (ms) przy `loading`, do licznika sekund pobierania. */
+export type StarsStatus = { status: 'idle' | 'loading' | 'error'; message?: string; since?: number }
 
 export interface PhotoSession {
   project: PhotoProject | null
@@ -175,7 +176,7 @@ export function useGaiaStars(session: PhotoSession, enabled: boolean): { stars: 
   useEffect(() => {
     if (!enabled || !missing || !project) return
     const abort = new AbortController()
-    setStars({ status: 'loading' })
+    setStars({ status: 'loading', since: Date.now() })
     fetch('/api/photo/stars', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ wcs: project.astrometry.wcs, width: project.width, height: project.height }), signal: abort.signal })
       .then(async (response) => {
         const data = await response.json() as { stars?: PhotoStars['stars']; magLimit?: number; error?: string }
@@ -220,6 +221,7 @@ export function useCutDistances(session: PhotoSession) {
 
 export type RegressorJob = { key: string; status: 'queued' | 'running' | 'done' | 'error' | 'unknown'; result?: RegressorResult }
 const NO_REGRESSOR_JOBS: ReadonlyMap<string, RegressorJob> = new Map()
+const NO_PROGRESS = { done: 0, total: 0 }
 /** Limit wycinków w jednym zapytaniu serwera (`MAX_TARGETS` w server/regressor.ts). */
 const REGRESSOR_BATCH = 40
 const pollState = (jobs: ReadonlyMap<string, RegressorJob>): RegressorPollState =>
@@ -228,9 +230,9 @@ const pollState = (jobs: ReadonlyMap<string, RegressorJob>): RegressorPollState 
 /**
  * Regresor (astro-regressor na serwerze) dla wycinków bez żadnej odległości: zgłoszenie w tle po astrometrii i odpytywanie
  * w odstępach z `regressorPollDelay`. Sensowną wartość wpisuje jako niezweryfikowaną (origin „regressor”); odmowy i awarie zostawiają brak odległości.
- * Zwraca aktualny stan i wynik ostatniej próby dla każdego zgłoszonego wycinka.
+ * Zwraca aktualny stan i wynik ostatniej próby dla każdego zgłoszonego wycinka oraz postęp do paska (`regressorProgress`).
  */
-export function useRegressor(session: PhotoSession, starsFailed: boolean): ReadonlyMap<string, RegressorJob> {
+export function useRegressor(session: PhotoSession, starsFailed: boolean): { jobs: ReadonlyMap<string, RegressorJob>; progress: { done: number; total: number } } {
   const { indexed: catalog } = useCatalog()
   const byId = useMemo(() => catalog && new Map(catalog.map((o) => [o.id, o])), [catalog])
   const [ready, setReady] = useState<boolean | null>(null)
@@ -344,11 +346,11 @@ export function useRegressor(session: PhotoSession, starsFailed: boolean): Reado
     // Zmiana pozostałych pól projektu (np. zapis gwiazd) nie zgłasza wycinków ponownie.
   }, [ready, project?.id, project?.astrometry, targetKey])
   // Zadanie może pozostać na serwerze, gdy wynik z gwiazdy oświetlającej dotrze wcześniej.
-  if (!attempts || attempts.projectId !== project?.id || attempts.astrometry !== project.astrometry) return NO_REGRESSOR_JOBS
+  if (!attempts || attempts.projectId !== project?.id || attempts.astrometry !== project.astrometry) return { jobs: NO_REGRESSOR_JOBS, progress: NO_PROGRESS }
   const visible = new Map<string, RegressorJob>()
   for (const cut of targets) {
     const job = attempts.jobs.get(cut.id)
     if (job) visible.set(cut.id, job)
   }
-  return visible
+  return { jobs: visible, progress: regressorProgress(attempts.jobs, new Set(visible.keys())) }
 }

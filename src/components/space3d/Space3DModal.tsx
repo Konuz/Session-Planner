@@ -12,10 +12,11 @@ import Observatory from '../observatory/Observatory'
 import type { ObservatoryScene } from '../observatory/scene'
 import Space3D, { type Space3DHandle } from '../Space3D'
 import { SpaceDive, restoreSpace } from './dive'
-import { GalaxyPhotoBar, PhotoCutEditor, PhotoFlatView, PhotoImport, PhotoMessages } from './PhotoEditing'
+import { GalaxyPhotoBar, PhotoCutEditor, PhotoFlatView, PhotoImport, PhotoMessages, PhotoTasks } from './PhotoEditing'
 import { usePhotoGuide } from './photoGuide'
 import { useCutDistances, useGaiaStars, usePhotoSession, useRegressor, type PhotoSession } from './photoSession'
 import { PhotoUnfold } from './PhotoUnfold'
+import { ObjectPanel } from './SelectedObjectCard'
 import { useSpaceSettings } from './spaceSettings'
 import { SpaceToolbar } from './SpaceToolbar'
 import { SpaceWindow } from './SpaceWindow'
@@ -41,6 +42,7 @@ function Space3DWindow({ session }: { session: PhotoSession }) {
   const [obsVisible, setObsVisible] = useState(false)
   const [obsProject, setObsProject] = useState(project)
   const [pendingScale, setPendingScale] = useState<SpaceScale | null>(null)
+  const [objectPanel, setObjectPanel] = useState<{ i: number; scale: SpaceScale } | null>(null)
   const projectChanged = photoProjectId !== project?.id
   if (projectChanged) {
     setPhotoProjectId(project?.id)
@@ -77,8 +79,8 @@ function Space3DWindow({ session }: { session: PhotoSession }) {
   const galaxy = settings.scale === 'galaxy'
   const diving = mode === 'in' || mode === 'out'
   const { stars, retry } = useGaiaStars(session, !!activePhoto && (galaxy || session.editing || obsAlive || mode !== 'scale'))
-  const regressorJobs = useRegressor(session, stars.status === 'error')
-  const regressing = [...regressorJobs.values()].filter((job) => job.status === 'queued' || job.status === 'running').length
+  const { jobs: regressorJobs, progress } = useRegressor(session, stars.status === 'error')
+  const regressor = { ...progress, running: [...regressorJobs.values()].some((job) => job.status === 'running') }
   useEffect(() => {
     if (diveRef.current) {
       if (handleRef.current) restoreSpace(handleRef.current, guideRef.current, entry.current?.pose ?? null)
@@ -273,6 +275,8 @@ function Space3DWindow({ session }: { session: PhotoSession }) {
 
   const showPhoto = panels && !!activePhoto
   const dist = o?.distLy ?? null
+  // Okno obiektu wybranego bez zdjęcia: zamyka się przy zmianie obiektu, skali (kropka może zniknąć) i pokazaniu zdjęcia.
+  const objectOpen = !!o && !activePhoto && objectPanel?.i === o.i && objectPanel.scale === settings.scale
   return <SpaceWindow
     label={showPhoto ? 'Obserwatorium 3D zdjęcia' : 'Pozycja 3D'}
     kicker={showPhoto ? 'KONUZASTRO / Obserwatorium 3D' : 'KONUZASTRO / Pozycja 3D'}
@@ -291,15 +295,16 @@ function Space3DWindow({ session }: { session: PhotoSession }) {
     <SpaceToolbar settings={pendingScale ? { ...settings, scale: pendingScale } : settings} onScale={chooseScale} crumb={showPhoto ? activePhoto.name : undefined}
       onConstellationView={handle && mode === 'scale' && !editing ? handle.viewConstellation : undefined}>
       {showPhoto && <div ref={setToolbarSlot} className="space-toolbar-slot" />}
-      {regressing > 0 && <div className="photo-regressor-progress">
-        <span>Regresor · w toku: {regressing}</span>
-        <progress aria-label="Szacowanie odległości przez regresor" />
-      </div>}
     </SpaceToolbar>
     <div ref={setStage} className="obs-stage space-stage">
       <div className={`space-scene${mode === 'photo' || editing ? ' is-hidden' : ''}`}>
-        {sceneMounted && <Space3D settings={settings} photo={activePhoto} onSelectObject={deactivatePhoto} onHandle={setHandle} />}
+        {sceneMounted && <Space3D settings={settings} photo={activePhoto} onSelectObject={deactivatePhoto} onHandle={setHandle}
+          onPinClick={() => setObjectPanel(objectOpen || !o ? null : { i: o.i, scale: settings.scale })} />}
       </div>
+      {objectOpen && <ObjectPanel key={o.i} object={o} onZoom={(on) => handle?.zoomObject(on)} onClose={() => setObjectPanel(null)} />}
+      {/* Także przy schowanym zdjęciu (regresor liczy dalej jego wycinki). Przy rozwiązywaniu nowego zdjęcia lewy górny róg
+          zajmują jego przyciski. */}
+      {project && !session.busy && <PhotoTasks stars={stars} regressor={regressor} />}
       {activePhoto && <PhotoUnfold key={activePhoto.id} session={session} scale={settings.scale} visible={mode === 'scale'} guideRef={guideRef} />}
       {mode === 'scale' && <>
         <PhotoImport session={session} inputRef={inputRef} showButton={!activePhoto} onActivate={activatePhoto} />

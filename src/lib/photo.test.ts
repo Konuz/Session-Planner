@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { photoAnchorKind, circleIntersectsImage, photoCropSquare, photoCutAnchor, photoPose, photoCutLayout, coveredPhotoCircles, migratePhotoProject, cutsInThreeD, type PhotoCut } from './photo'
+import { photoAnchorKind, circleIntersectsImage, photoCropSquare, photoCutAnchor, photoPose, photoCutLayout, coveredPhotoCircles, migratePhotoProject, cutsInThreeD, catalogDistanceSummary, type PhotoCut } from './photo'
 import { hasDistance } from './distance'
 
 it('dopasowuje kadr wycinka do zdjęcia, także na brzegu i dla promienia większego od kadru', () => {
@@ -174,4 +174,11 @@ it('w 3D pokazuje tylko włączone wycinki z ustaloną odległością (σ ≤ 50
   expect(cutsInThreeD(cuts).map((c) => c.id)).toEqual(['a', 'c'])
   expect(hasDistance({ distLy: 5, uncertaintyLy: null })).toBe(true)
   expect(hasDistance({ distLy: Number.NaN, uncertaintyLy: null })).toBe(false)
+})
+
+it('opisuje odległość obiektu katalogu jak przy wycinku, a bez opisu pomiaru podaje samą wartość', () => {
+  const info = { scope: 'object' as const, method: 'paralaksa', source: 'Gaia DR3', ref: '', verified: true }
+  expect(catalogDistanceSummary({ distLy: 1300, distUncLy: 50, distInfo: info })).toContain('paralaksa · Gaia DR3')
+  expect(catalogDistanceSummary({ distLy: 1300, distUncLy: null, distInfo: null })).toBe('≈ 1300 lś')
+  expect(catalogDistanceSummary({ distLy: null, distUncLy: null, distInfo: null })).toBe('bez ustalonej odległości')
 })

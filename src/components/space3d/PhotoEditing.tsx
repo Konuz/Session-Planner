@@ -209,7 +209,6 @@ export function GalaxyPhotoBar({ session, stars, onUnfold, onPick, onRetryStars 
     <div className="photo-heading">
       <span title={project.name}>{project.name}</span>
       <span className="dim">
-        {stars.status === 'loading' && <span className="accent">Pobieranie gwiazd Gaia DR3… · </span>}
         {stars.status === 'error' && <span className="photo-notice" title={stars.message}>Gwiazdy Gaia: błąd · <button type="button" className="link-button" onClick={onRetryStars}>ponów</button> · </span>}
         {enabled}/{project.cuts.length} obiektów w 3D
       </span>
@@ -220,5 +219,37 @@ export function GalaxyPhotoBar({ session, stars, onUnfold, onPick, onRetryStars 
       <button type="button" className="button small" onClick={onPick} disabled={session.busy}>Zmień zdjęcie</button>
       <button type="button" className="button small" onClick={() => { setEditing(false); session.change(null) }}>Usuń</button>
     </div>
+  </div>
+}
+
+export type RegressorProgress = { done: number; total: number; running: boolean }
+
+/** Praca w tle przy zdjęciu, w jednym miejscu sceny we wszystkich stanach okna. Gwiazdy Gaia przychodzą jednym
+ *  zapytaniem bez etapów pośrednich, więc pasek ruchomy i czas od wysłania; regresor: zakończone zadania z wszystkich. */
+export function PhotoTasks({ stars, regressor }: { stars: StarsStatus; regressor: RegressorProgress }) {
+  const loading = stars.status === 'loading'
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    if (!loading) return
+    setNow(Date.now())
+    const timer = window.setInterval(() => setNow(Date.now()), 1000)
+    return () => window.clearInterval(timer)
+  }, [loading])
+  const regressing = regressor.done < regressor.total
+  if (!loading && !regressing) return null
+  const seconds = Math.max(0, Math.floor((now - (stars.since ?? now)) / 1000))
+  return <div className="photo-tasks">
+    {loading && <div className="photo-task">
+      <span><span className="photo-task-long">Gwiazdy </span>Gaia<span className="photo-task-long"> DR3 · pobieranie</span></span>
+      <span className="figures">{seconds} s</span>
+      <div className="progress is-indeterminate" role="progressbar" aria-label="Pobieranie gwiazd Gaia DR3" aria-valuetext={`${seconds} s`}><div /></div>
+    </div>}
+    {regressing && <div className="photo-task">
+      <span>Regresor<span className="photo-task-long"> odległości</span> · {regressor.running ? 'liczy' : 'w kolejce'}</span>
+      <span className="figures">{regressor.done}/{regressor.total}</span>
+      <div className="progress" role="progressbar" aria-label="Szacowanie odległości przez regresor" aria-valuemin={0} aria-valuemax={regressor.total} aria-valuenow={regressor.done}>
+        <div style={{ width: `${regressor.done / regressor.total * 100}%` }} />
+      </div>
+    </div>}
   </div>
 }

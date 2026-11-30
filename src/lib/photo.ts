@@ -1,5 +1,5 @@
-import type { ObjectType } from './catalog'
-import { hasDistance, measurementDistance, SCOPE_LABELS, type DistanceScope } from './distance'
+import type { DSO, ObjectType } from './catalog'
+import { catalogDistance, hasDistance, measurementDistance, SCOPE_LABELS, type DistanceScope } from './distance'
 import { fmtDistance } from './format'
 
 export type PhotoScale = 'galaxy' | 'universe'
@@ -126,6 +126,13 @@ export function distanceSummary(d: Pick<PhotoCut, 'distLy' | 'uncertaintyLy' | '
   if (!d.distLy) return 'bez ustalonej odległości'
   const value = `≈ ${fmtDistance(d.distLy)}${d.uncertaintyLy ? ` ± ${fmtDistance(d.uncertaintyLy)}` : ''}`
   return [value, d.distanceScope === 'object' ? '' : SCOPE_LABELS[d.distanceScope], d.distanceMethod, d.distanceSource].filter(Boolean).join(' · ')
+}
+
+/** Odległość obiektu katalogu opisana jak przy wycinku; bez opisu pomiaru (distInfo) sama wartość z niepewnością. */
+export function catalogDistanceSummary(object: Pick<DSO, 'distLy' | 'distUncLy' | 'distInfo'>): string {
+  const measured = catalogDistance(object)
+  if (measured.distLy) return distanceSummary(measured)
+  return object.distLy ? `≈ ${fmtDistance(object.distLy)}${object.distUncLy ? ` ± ${fmtDistance(object.distUncLy)}` : ''}` : distanceSummary(measured)
 }
 
 /** Wycinki pokazywane w 3D: włączone i z ustaloną odległością (σ ≤ 50 %). Pozostałych nie ma w scenie ani na liście. */

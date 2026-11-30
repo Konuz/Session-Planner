@@ -44,11 +44,11 @@ vi.mock('./photoSession', () => ({
   } satisfies PhotoSession),
   useGaiaStars: () => ({ stars: { status: 'idle' as const }, retry: vi.fn() }),
   useCutDistances: () => {},
-  useRegressor: () => new Map(),
+  useRegressor: () => ({ jobs: new Map(), progress: { done: 0, total: 0 } }),
 }))
 
 import Space3DModal, { scaleChoiceAction, shouldSkipDive } from './Space3DModal'
-import { PhotoCutEditor, PhotoFlatView, PhotoImport } from './PhotoEditing'
+import { PhotoCutEditor, PhotoFlatView, PhotoImport, PhotoTasks } from './PhotoEditing'
 
 it('nie pokazuje okna z tymczasową skalą, dopóki sesja nie odczyta zapisanego zdjęcia', () => {
   sessionState.restoring = true
@@ -192,4 +192,18 @@ it('przerwanie przejścia (skip) ignoruje kliknięcia w pasek narzędzi, nagłó
   expect(shouldSkipDive({ target: closest('.obs-header') })).toBe(false)
   expect(shouldSkipDive({ target: closest('button') })).toBe(false)
   expect(shouldSkipDive({ target: { closest: () => null } })).toBe(true)
+})
+
+it('pokazuje gwiazdy Gaia i regresor razem, każde z paskiem postępu, i znika po zakończeniu obu', () => {
+  const since = Date.now() - 14_000
+  const text = (html: string) => html.replace(/<!-- -->/g, '').replace(/<[^>]+>/g, '')
+  const both = renderToString(createElement(PhotoTasks, { stars: { status: 'loading', since }, regressor: { done: 2, total: 5, running: true } }))
+  expect(text(both)).toContain('Gwiazdy Gaia DR3 · pobieranie14 s')
+  expect(text(both)).toContain('Regresor odległości · liczy2/5')
+  expect(both).toContain('aria-valuenow="2"')
+  expect(both).toContain('width:40%')
+  const queued = text(renderToString(createElement(PhotoTasks, { stars: { status: 'idle' }, regressor: { done: 0, total: 3, running: false } })))
+  expect(queued).not.toContain('Gaia')
+  expect(queued).toContain('Regresor odległości · w kolejce0/3')
+  expect(renderToString(createElement(PhotoTasks, { stars: { status: 'error', message: 'x' }, regressor: { done: 4, total: 4, running: false } }))).toBe('')
 })

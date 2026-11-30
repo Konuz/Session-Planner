@@ -5,6 +5,10 @@ import { NO_DISTANCE } from '../../lib/distance'
 import type { PhotoProject } from '../../lib/photo'
 import type { PhotoSession } from './photoSession'
 import { PhotoUnfold } from './PhotoUnfold'
+import { ObjectPanel } from './SelectedObjectCard'
+
+vi.mock('../../state/data', () => ({ useCatalog: () => ({ catalog: null, error: null }) }))
+vi.mock('../Thumb', () => ({ Thumb: () => null }))
 
 const project: PhotoProject = {
   version: 3, id: 'galaxies', name: 'Galaktyki', image: 'galaxies.jpg', width: 1600, height: 900, createdAt: 0, stars: null,
@@ -55,4 +59,15 @@ it('bez obiektów z odległością prowadzi do edytora wycinków', () => {
   const html = render({ project: { ...project, cuts: project.cuts.slice(3) } })
   expect(html).toContain('0 obiektów w przestrzeni')
   expect(html).toContain('Włącz wycinki z ustaloną odległością')
+})
+
+it('okno obiektu bez zdjęcia ma te same pola co wybrany wycinek i opis z Wikipedii', () => {
+  const object = { id: 'NGC 2024', distLy: 1300, distUncLy: null, distInfo: null, wikiPl: 'Mgławica Płomień', wikiEn: '', namesEn: [] } as unknown as Parameters<typeof ObjectPanel>[0]['object']
+  const html = renderToStaticMarkup(createElement(ObjectPanel, { object, onZoom: vi.fn(), onClose: vi.fn() }))
+  expect(html).toContain('WYBRANY OBIEKT')
+  expect(html).toContain('aria-label="Przybliż obiekt"')
+  expect(html).toContain('<strong>NGC 2024</strong>')
+  expect(html).toContain('≈ 1300 lś')
+  expect(html).toContain('Pobieranie opisu z Wikipedii…')
+  expect(html).toContain('aria-label="Zamknij okno obiektu"')
 })

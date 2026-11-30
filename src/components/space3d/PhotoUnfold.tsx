@@ -1,13 +1,14 @@
 // Lista obiektów zdjęcia we Wszechświecie lokalnym: wirtualizowana lista według odległości z wyszukiwaniem i wybrany
 // obiekt z przelotem kamery do jego znacznika. Scena (stożek pola i znaczniki jak w Drodze Mlecznej): photoGuide.ts.
 import { useVirtualizer } from '@tanstack/react-virtual'
-import { ZoomIn, ZoomOut } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { fmtDistance, fmtDistanceRange } from '../../lib/format'
 import { cutsInThreeD, distanceSummary, photoCropSquare, type PhotoCut, type PhotoProject } from '../../lib/photo'
 import type { SpaceScale } from '../../lib/space3d'
+import { useCatalog } from '../../state/data'
 import type { PhotoGuide } from './photoGuide'
 import type { PhotoSession } from './photoSession'
+import { SelectedObjectCard } from './SelectedObjectCard'
 
 interface Props {
   session: PhotoSession
@@ -54,6 +55,9 @@ export function PhotoUnfold({ session, guideRef, scale, visible = true }: Props)
   const needle = query.trim().toLocaleLowerCase()
   const shown = useMemo(() => needle ? cuts.filter((cut) => cut.id.toLocaleLowerCase().includes(needle)) : cuts, [cuts, needle])
   const active = activeId ? cuts.find((cut) => cut.id === activeId) : undefined
+  // Opis wycinka z obiektu katalogu o tym samym oznaczeniu.
+  const { indexed: catalog } = useCatalog()
+  const byId = useMemo(() => catalog && new Map(catalog.map((o) => [o.id, o])), [catalog])
 
   useEffect(() => { setZoomed(false) }, [activeId, scale, project?.id])
 
@@ -79,25 +83,8 @@ export function PhotoUnfold({ session, guideRef, scale, visible = true }: Props)
     {cuts.length > 6 && <input className="pw-search" type="search" placeholder="Znajdź obiekt…" aria-label="Znajdź obiekt na zdjęciu" value={query} onChange={(e) => setQuery(e.target.value)} />}
     {shown.length > 0 && <ObjectList cuts={shown} project={project} activeId={activeId} onChoose={setActiveId} onHover={hover} />}
     {cuts.length > 0 && !shown.length && <p className="pw-note">Brak obiektów pasujących do wyszukiwania.</p>}
-    {active && <section className="pw-selection" aria-label="Wybrany obiekt">
-      <div className="pw-selected">
-        <button
-          type="button"
-          className="pw-zoom"
-          onClick={toggleZoom}
-          aria-label={zoomed ? 'Oddal widok' : 'Przybliż obiekt'}
-          title={zoomed ? 'Oddal widok' : 'Przybliż obiekt'}
-        >
-          {zoomed ? <ZoomOut size={15} aria-hidden /> : <ZoomIn size={15} aria-hidden />}
-        </button>
-        <CutPreview project={project} cut={active} />
-        <div className="pw-selected-meta">
-          <strong>{active.id}</strong>
-          <span className="figures">≈ {fmtDistance(active.distLy)}</span>
-        </div>
-      </div>
-      <p>{distanceSummary(active)}</p>
-    </section>}
+    {active && <SelectedObjectCard thumb={<CutPreview project={project} cut={active} />} id={active.id} distLy={active.distLy}
+      summary={distanceSummary(active)} zoomed={zoomed} onZoom={toggleZoom} object={byId?.get(active.id)} hideMissingDescription />}
     {!cuts.length && <p className="pw-note">Włącz wycinki z ustaloną odległością w edytorze, aby pokazać zdjęcie w przestrzeni.</p>}
   </aside>
 }

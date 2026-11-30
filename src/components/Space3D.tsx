@@ -31,6 +31,8 @@ interface Props {
   photo: PhotoProject | null
   /** Wywoływane przy kliknięciu obiektu katalogu w scenie 3D (dezaktywuje aktywne zdjęcie). */
   onSelectObject?(): void
+  /** Kliknięcie kropki wybranego obiektu (widocznej tylko bez aktywnego zdjęcia). */
+  onPinClick?(): void
   /** Dostęp do sceny dla znaczników zdjęcia i nurkowania (null przy przebudowie i odmontowaniu). */
   onHandle?(handle: Space3DHandle | null): void
 }
@@ -63,6 +65,8 @@ export interface Space3DHandle {
   afterFlight(callback: () => void): () => void
   /** Płynny przelot kamery z bieżącej pozy (cięcie przy ograniczonym ruchu). */
   flyTo(pose: CameraPose, ms?: number, zoom?: boolean): void
+  /** Wybrany obiekt bez zdjęcia: przelot blisko jego kropki (on) albo powrót do zwykłego kadru Ziemia–obiekt. */
+  zoomObject(on: boolean): void
   viewConstellation(abbr: string): void
   /** Klatki z zewnątrz: własna pętla stoi, a klatkę liczy step(now) (nurkowanie; w stanie zdjęcia brak klatek). */
   setExternal(on: boolean): void
@@ -82,7 +86,7 @@ const SWITCH_MS = 1600
 const LENS_MS = 600
 const easeOut = (t: number) => 1 - (1 - t) ** 3
 
-export default function Space3D({ settings, photo, onSelectObject, onHandle }: Props) {
+export default function Space3D({ settings, photo, onSelectObject, onPinClick, onHandle }: Props) {
   const { scale, galaxyLevel, hiddenTypes, showConstellations, showStarNames, constellationChoice, constellations } = settings
   // Zakładka nie przebudowuje sceny: przy budowie wyznacza kadr startowy, potem zmienia ją efekt [o, scale, hasPhoto].
   const scaleRef = useRef(scale)
@@ -545,14 +549,20 @@ export default function Space3D({ settings, photo, onSelectObject, onHandle }: P
       textLayoutDirty.current = true
       sceneDirty.current = true
       lastLabelW = 0
+      frameReach = placed ? target : sunPos.clone().addScaledVector(dir, minSpan * 0.4)
+      frameMinSpan = minSpan
+      frameUnit = k
       // Kadr zdjęcia ustawiają jego moduły (linia widzenia w Drodze Mlecznej, okno we Wszechświecie lokalnym).
       if (photoRef.current) { settleLens(); return }
-      // Kamera z boku linii Ziemia–obiekt; w Drodze Mlecznej po zewnętrznej stronie, żeby dysk Galaktyki był tłem.
-      const reach = placed ? target : sunPos.clone().addScaledVector(dir, minSpan * 0.4)
-      const middle = sunPos.clone().lerp(reach, 0.5)
-      const sight = reach.clone().sub(sunPos)
-      fly(framePose([sunPos.toArray() as Vec3, reach.toArray() as Vec3], sideView(sight.toArray() as Vec3, tab === 'galaxy' ? [middle.x, 0, middle.z] : undefined),
-        { fovDeg: SPACE_FOV, aspect: camera.aspect, room: [0.42, 0.42], minDistance: minSpan * 1.08 }), ms, SPACE_FOV, 0.1, 0, zoom ? ease : easeOut, zoom)
+      frameObject(ms, zoom)
+    }
+    let frameReach = sunPos.clone(), frameMinSpan = 8, frameUnit = 0.2
+    /** Kamera z boku linii Ziemia–obiekt; w Drodze Mlecznej po zewnętrznej stronie, żeby dysk Galaktyki był tłem. */
+    const frameObject = (ms: number, zoom = false) => {
+      const middle = sunPos.clone().lerp(frameReach, 0.5)
+      const sight = frameReach.clone().sub(sunPos)
+      fly(framePose([sunPos.toArray() as Vec3, frameReach.toArray() as Vec3], sideView(sight.toArray() as Vec3, tab === 'galaxy' ? [middle.x, 0, middle.z] : undefined),
+        { fovDeg: SPACE_FOV, aspect: camera.aspect, room: [0.42, 0.42], minDistance: frameMinSpan * 1.08 }), ms, SPACE_FOV, 0.1, 0, zoom ? ease : easeOut, zoom)
     }
     // Zmiana zakładki (także razem z obiektem) to jeden przelot ze zmianą skali; sama zmiana obiektu – zwykły przelot.
     showObjectRef.current = (object, scale, force = false) => {
@@ -904,8 +914,9 @@ export default function Space3D({ settings, photo, onSelectObject, onHandle }: P
         const show = !photoRef.current && placed && v.z < 1
         pin.style.display = show ? '' : 'none'
         if (show) {
-          const s = pinScale(camera.position.distanceTo(target), tab)
-          pin.style.transform = `translate(${((v.x + 1) / 2) * mount.clientWidth}px, ${((1 - v.y) / 2) * mount.clientHeight}px) scale(${s.toFixed(3)})`
+          // Skala tylko kropki i pierścieni (zmienna CSS): przycisk pod nimi ma stały rozmiar do trafienia.
+          pin.style.setProperty('--pin-scale', pinScale(camera.position.distanceTo(target), tab).toFixed(3))
+          pin.style.transform = `translate(${((v.x + 1) / 2) * mount.clientWidth}px, ${((1 - v.y) / 2) * mount.clientHeight}px)`
         }
       }
       // Kamera stoi także po ruchu od użytkownika (przeciąganie, bezwładność): ta sama poza co w poprzedniej klatce.
@@ -1150,6 +1161,17 @@ export default function Space3D({ settings, photo, onSelectObject, onHandle }: P
         controls.autoRotate = false
         fly(pose, ms ?? (zoom ? SWITCH_MS : FLY_MS), SPACE_FOV, 0.1, 0, zoom ? ease : easeOut, zoom)
       },
+      zoomObject: (on) => {
+        if (photoRef.current) return
+        constellationReturn = null
+        controls.autoRotate = false
+        if (!on) { frameObject(FLY_MS); return }
+        if (!placed) return
+        // Z kierunku obecnego widoku, z odległości zależnej od kadru obiektu (jak przybliżenie wycinka zdjęcia).
+        const v = camera.position.clone().sub(controls.target).normalize()
+        const d = Math.max(frameUnit * 1.5, sunPos.distanceTo(target) * 0.05)
+        fly({ target: target.toArray() as Vec3, position: target.clone().addScaledVector(v, d).toArray() as Vec3 }, FLY_MS, SPACE_FOV, 0.1, 0, easeOut)
+      },
       viewConstellation: (abbr) => {
         if (constellationReturn?.abbr === abbr) {
           const { pose, fov, near } = constellationReturn
@@ -1340,10 +1362,11 @@ export default function Space3D({ settings, photo, onSelectObject, onHandle }: P
         <div ref={starNamesOverlayRef} className="obs-labels space-star-labels" aria-hidden />
       </div>
       <div className="obs-hint space-hint faint" aria-hidden>LPM: obrót · PPM: rozglądanie · ŚPM: przesuwanie · kółko: zbliżenie do kursora · WASD + Q/E: lot · Shift: szybciej</div>
-      <div ref={pinRef} className="pin" style={{ display: 'none' }} aria-hidden>
-        <span className="pin-ring" />
-        <span className="pin-ring pin-ring-delay" />
-        <span className="pin-dot" />
+      <div ref={pinRef} className="pin" style={{ display: 'none' }}>
+        <span className="pin-ring" aria-hidden />
+        <span className="pin-ring pin-ring-delay" aria-hidden />
+        <span className="pin-dot" aria-hidden />
+        {onPinClick && <button type="button" className="pin-hit" aria-label={`Okno obiektu ${o.id}`} title={`${o.id}: odległość i opis`} onClick={onPinClick} />}
       </div>
     </div>
   )

@@ -170,7 +170,6 @@ export default function Observatory({ project, slots, stars, onRetryStars, divin
   return <>
     {slots.summary && createPortal(<>
       {span ? <><strong>Obiekty w 3D: {withDistance.length}</strong><span>{fmtDistance(span[0])} — {fmtDistance(span[1])}</span></> : <strong>Brak obiektów z odległością w tej grupie</strong>}
-      {stars.status === 'loading' && <span className="accent">Pobieranie gwiazd Gaia DR3…</span>}
     </>, slots.summary)}
     {slots.toolbar && createPortal(<>
       <select className="control" aria-label="Grupa obiektów" value={category} onChange={(e) => setCategory(e.target.value as CategoryFilter)}>

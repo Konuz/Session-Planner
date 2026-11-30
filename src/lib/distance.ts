@@ -265,6 +265,22 @@ export function regressorPollDelay(previous: number | null, state: RegressorPoll
   return previous === null ? REGRESSOR_POLL_QUEUED_MS : Math.min(REGRESSOR_POLL_MS, Math.max(REGRESSOR_POLL_QUEUED_MS, previous * 1.5))
 }
 
+/**
+ * Postęp regresora zdjęcia do paska: `total` to zadania wycinków, które nadal czekają na odległość (`targets`), plus
+ * zadania już zakończone (także te, których wynik dał odległość, więc wycinek wypadł z celów). Zadanie w toku dla wycinka,
+ * który dostał odległość z innego źródła (np. gwiazdy oświetlającej), nie liczy się: jego wynik nie jest już potrzebny.
+ */
+export function regressorProgress(jobs: Iterable<readonly [string, { status: string }]>, targets: ReadonlySet<string>): { done: number; total: number } {
+  let done = 0, total = 0
+  for (const [id, job] of jobs) {
+    const active = job.status === 'queued' || job.status === 'running'
+    if (active && !targets.has(id)) continue
+    total++
+    if (!active) done++
+  }
+  return { done, total }
+}
+
 /** Wycinek do regresora: bez odległości z łańcucha i bez wyboru użytkownika, z rozstrzygniętą tożsamością. */
 export function regressorEligible(cut: PhotoCut, object: Pick<DSO, 'unresolved'> | undefined): boolean {
   return !!object && !object.unresolved && cut.distLy === null && cut.distanceOrigin !== 'user' && REGRESSOR_TYPES.includes(cut.type)

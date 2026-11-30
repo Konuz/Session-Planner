@@ -613,6 +613,12 @@ input[type='checkbox']:checked::after {
 /* Lista obiektów zdjęcia (Wszechświat lokalny). */
 .photo-window-panel { position: absolute; top: 12px; right: 12px; z-index: 4; display: flex; flex-direction: column; gap: 9px; width: 264px; max-height: calc(100% - 100px); padding: 12px; overflow-y: auto; border: 1px solid var(--border-strong); background: var(--card); font-size: 11px; }
 .pw-heading { display: grid; gap: 3px; }
+.pw-heading-close { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+/* Opis z Wikipedii pod odległością wybranego obiektu (jak w szczegółach obiektu). */
+.pw-selection .pw-description { display: grid; gap: 6px; margin: 0; font-size: 11px; line-height: 1.55; color: var(--text-2); }
+.pw-selection .pw-description p { font-size: 11px; line-height: 1.55; color: var(--text-2); }
+.pw-selection .pw-description a { font-size: 10px; overflow-wrap: anywhere; }
+.pw-selection .pw-description.dim { color: var(--text-dim); }
 .pw-eyebrow { color: var(--accent); font: 9px var(--mono); letter-spacing: 0.2em; }
 .pw-heading strong { font: 600 13px var(--display); }
 .pw-meta { color: var(--text-dim); font: 10px var(--mono); }
@@ -665,7 +671,14 @@ input[type='checkbox']:checked::after {
 .photo-error { position: absolute; top: 55px; left: 12px; right: 12px; z-index: 9; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px; background: var(--card-solid); border: 1px solid var(--bad); font-size: 12px; }
 .photo-save-error { border-color: var(--warn); }
 @media (max-width: 650px) {
-  .photo-import { top: 50px; max-width: calc(100% - 24px); }
+  /* Przyciski zdjęcia w jednym rzędzie na górze sceny (dwa po równo), pod paskiem pracy w tle, gdy jest. */
+  .photo-import { top: 8px; left: 8px; right: 8px; max-width: none; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
+  .photo-import > .button:only-of-type { justify-self: start; }
+  .photo-import .photo-restore { max-width: none; }
+  .space-stage:has(> .photo-tasks) .photo-import { top: 52px; }
+  /* Okno obiektu bez zdjęcia na całą szerokość pod przyciskami zdjęcia. */
+  .object-window-panel { top: 46px; left: 8px; right: 8px; width: auto; max-height: calc(100% - 58px); }
+  .space-stage:has(> .photo-tasks) .object-window-panel { top: 90px; max-height: calc(100% - 102px); }
   .photo-save-error { top: 90px; }
   .photo-editor { top: 90px; max-height: calc(100% - 220px); }
   .photo-overlay { z-index: 1; }
@@ -718,7 +731,10 @@ input[type='checkbox']:checked::after {
 .layers-types { display: grid; gap: 2px; padding-top: 6px; border-top: 1px solid var(--border); font-size: 11px; letter-spacing: 0; color: var(--text); }
 /* Pinezka wybranego obiektu w widoku 3D (jak znacznik celu na mapie nieba konuzastro.pl). */
 .pin { position: absolute; left: 0; top: 0; width: 0; height: 0; pointer-events: none; z-index: 2; }
-.pin > span { position: absolute; left: 0; top: 0; border-radius: 50%; translate: -50% -50%; }
+.pin > span { position: absolute; left: 0; top: 0; border-radius: 50%; translate: -50% -50%; scale: var(--pin-scale, 1); }
+/* Kropka wybranego obiektu otwiera jego okno: pole trafienia stałej wielkości, niezależne od skali kropki. */
+.pin > .pin-hit { position: absolute; left: -14px; top: -14px; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 50%; background: transparent; cursor: pointer; pointer-events: auto; }
+.pin > .pin-hit:focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; }
 .pin > .pin-ring {
   width: 16px; height: 16px;
   background: color-mix(in srgb, var(--pin) 50%, transparent);
@@ -1089,8 +1105,36 @@ input[type='checkbox']:checked::after {
 .space-window.is-scale .space-toolbar :is(.layers-popover, .constellation-list) { top: auto; bottom: calc(100% + 6px); }
 .space-crumb { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--text-2); }
 .space-toolbar-slot, .space-toolbar-slot .obs-tabs { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
-.photo-regressor-progress { display: grid; gap: 3px; color: var(--accent); font: 10px var(--mono); }
-.photo-regressor-progress progress { width: 100%; height: 5px; accent-color: var(--accent); }
+/* Praca w tle przy zdjęciu (gwiazdy Gaia, regresor): lewy górny róg sceny, w stanie zdjęcia pod tytułem sceny. */
+.photo-tasks { position: absolute; top: 12px; left: 12px; z-index: 7; display: grid; gap: 8px; width: 230px; max-width: calc(100% - 24px); padding: 8px 10px; border: 1px solid var(--border-strong); background: rgba(11, 13, 23, 0.85); pointer-events: none; }
+.space-window:is(.is-photo, .is-diving) .photo-tasks { top: 58px; }
+.photo-task { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 8px; font: 10px var(--mono); color: var(--accent); }
+.photo-task > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.photo-task .progress { grid-column: 1 / -1; margin-top: 0; }
+/* Bez etapów pośrednich: odcinek przesuwa się w kółko. */
+.progress.is-indeterminate { position: relative; }
+.progress.is-indeterminate div { position: absolute; inset: 0 auto 0 0; width: 35%; animation: progress-sweep 1.6s var(--ease-std) infinite; }
+@keyframes progress-sweep { from { transform: translateX(-100%); } to { transform: translateX(290%); } }
+@media (prefers-reduced-motion: reduce) {
+  .progress.is-indeterminate div { width: 100%; opacity: 0.45; animation: none; }
+}
+/* Telefon: oba procesy obok siebie w jednym wierszu na całej szerokości sceny (stała wysokość bez względu na ich liczbę,
+   krótkie nazwy, stan regresora zostaje), a lista obiektów zdjęcia w skali schodzi pod nie. */
+@media (max-width: 700px) {
+  .photo-tasks { top: 8px; left: 8px; right: 8px; width: auto; max-width: none; display: flex; gap: 12px; padding: 6px 8px; }
+  .photo-task { flex: 1 1 auto; min-width: 0; }
+  .photo-task-long { display: none; }
+  .space-stage:has(> .photo-tasks) .photo-window-panel:not(.object-window-panel) { top: 52px; max-height: calc(100% - 194px); }
+  /* Także w nurkowaniu i stanie zdjęcia pasek zostaje na samej górze, a tytuł sceny, pole i błąd schodzą pod niego. */
+  .space-window:is(.is-photo, .is-diving) .photo-tasks { top: 8px; }
+  .space-stage:has(> .photo-tasks) :is(.obs-stage-title, .obs-fov) { top: 52px; }
+  .space-stage:has(> .photo-tasks) .obs-error { top: 98px; }
+}
+/* Schowane zdjęcie: lewy górny róg zajmują przyciski „Rozłóż zdjęcie” i „Pokaż zdjęcie”, więc regresor schodzi na dół sceny
+   (na telefonie przyciski są niżej, a pasek zostaje na górze). */
+@media (min-width: 651px) {
+  .space-stage:has(.photo-restore) .photo-tasks { top: auto; bottom: 12px; }
+}
 /* Zdjęcie w Drodze Mlecznej: podpisy znaczników wycinków i pasek z przyciskami zamiast suwaka. */
 .space-photo-label { z-index: 1; padding: 2px 6px; background: rgba(11, 13, 23, 0.85); border: 1px solid var(--border-strong); border-left-width: 2px; color: var(--text); }
 .space-photo-label.hovered { z-index: 2; border-color: var(--accent); }
@@ -1221,7 +1265,8 @@ input[type='checkbox']:checked::after {
 .obs-timeline .icon-button { width: 36px; height: 30px; min-height: 30px; flex: none; }
 .obs-timeline-bar { flex: 1; min-width: 0; height: 30px; display: flex; align-items: center; gap: 10px; padding: 0 10px; border: 1px solid var(--accent); background: var(--bg-deep); }
 .obs-timeline-bar:focus-within { box-shadow: inset 0 0 0 1px var(--accent); }
-.obs-timeline-bar input[type='range'] { flex: 1; min-width: 60px; }
+/* Szerokość 0 jako podstawa: domyślne 129 px suwaka rozpychało okno rozkładu odległości na wąskich telefonach. */
+.obs-timeline-bar input[type='range'] { flex: 1 1 0; width: 0; min-width: 60px; }
 .obs-timeline-bar input[type='range']:focus-visible { outline: none; }
 .obs-percent { flex: none; width: 34px; text-align: right; font-size: 11px; color: var(--text-2); }
 .obs-legend { grid-column: 1 / -1; display: flex; align-items: center; gap: 14px; font: 10px var(--mono); color: var(--text-2); }
@@ -1253,4 +1298,28 @@ input[type='checkbox']:checked::after {
   .space-window > .obs-legend { grid-row: 7; }
   .obs-window.space-window.is-scale.is-editing { grid-template-columns: minmax(0, 1fr); }
   .space-window > .photo-editor { grid-column: 1; }
+}
+/* Wąskie ekrany: przyciski okna „Pozycja 3D” w równych kolumnach zamiast rzędów zawijanych po szerokości napisów.
+   Skale po połowie, „Warstwy” pod drugą skalą, w stanie zdjęcia lista grup na całą szerokość i cztery widoki kamery
+   (przy 380 px i mniej po dwa), przyciski paska zdjęcia dwa na dwa. */
+@media (max-width: 650px) {
+  .obs-window.space-window > .space-toolbar { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .space-toolbar > .obs-tabs { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .space-toolbar .toggle-chip { justify-content: center; text-align: center; }
+  .space-toolbar > :is(.space-crumb, .space-toolbar-slot) { grid-column: 1 / -1; }
+  .space-toolbar > .obs-spacer { display: none; }
+  .space-toolbar > .layers-menu { grid-column: 2; margin-left: 0; }
+  .space-toolbar > .layers-menu > .button { width: 100%; justify-content: center; }
+  .space-toolbar > .space-filters { grid-column: 1; flex-wrap: nowrap; min-width: 0; }
+  .space-toolbar > .space-filters .constellation-select { flex: 1; min-width: 0; }
+  .space-toolbar-slot { display: grid; gap: 8px; }
+  .space-toolbar-slot > select { width: 100%; }
+  .space-toolbar-slot > .obs-tabs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+  .space-toolbar-slot .toggle-chip { padding: 0 4px; }
+  .photo-controls .photo-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: stretch; gap: 6px; }
+  .photo-controls .photo-actions .button.small { width: 100%; height: auto; padding: 4px 8px; white-space: normal; text-align: center; line-height: 1.25; }
+}
+@media (max-width: 380px) {
+  .space-toolbar > .obs-tabs .toggle-chip { padding: 4px 8px; line-height: 1.25; }
+  .space-toolbar-slot > .obs-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
