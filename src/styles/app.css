@@ -433,8 +433,6 @@ input[type='checkbox']:checked::after {
 .picker-button:hover { background: var(--accent); color: #000; }
 .picker-button svg { color: var(--accent); }
 .picker-button:hover svg { color: #000; }
-.home-link { font: 11px var(--mono); letter-spacing: 0.12em; color: var(--text-dim); text-transform: uppercase; display: flex; align-items: center; gap: 6px; }
-.home-link:hover { color: var(--accent); text-decoration: none; }
 
 .popover {
   position: absolute;
@@ -479,12 +477,11 @@ input[type='checkbox']:checked::after {
 .view-enter { animation: view-in 0.45s var(--ease); }
 @keyframes view-in { from { opacity: 0; transform: translateY(8px); } }
 
-/* Pasek górny na węższych monitorach: najpierw etykiety zakładek (zostają ikony, poniżej 1820 px), potem tekst odnośnika,
+/* Pasek górny na węższych monitorach: najpierw etykiety zakładek (zostają ikony, poniżej 1820 px), potem mniejsze odstępy,
    a poniżej 1240 px zakładki przechodzą do drugiego wiersza. Progi liczone dla najdłuższej nazwy miejsca (170 px),
    żeby zakładki w jednym wierszu zawsze stały na środku. */
 @media (max-width: 1480px) {
   .topbar { gap: 18px; }
-  .home-link span { display: none; }
 }
 @media (max-width: 1820px) {
   .nav button > span:not(.nav-icon) { display: none; }

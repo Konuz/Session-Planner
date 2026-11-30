@@ -1,4 +1,4 @@
-import { ExternalLink, RotateCcw, Search, Trash2 } from 'lucide-react'
+import { RotateCcw, Search, Trash2 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { addDays, nightDateOf } from '../lib/night'
 import { placeForCoords, searchPlaces, type Place } from '../lib/services'
@@ -283,7 +283,7 @@ export function TopBar() {
   const setTab = useStore((s) => s.setTab)
   return (
     <header className="topbar">
-      <a className="brand" href="https://www.konuzastro.pl" title="Michał Kania – astrofotografia">
+      <a className="brand" href="https://www.konuzastro.pl" title="Wróć do galerii konuzastro.pl">
         <img className="brand-logo" src="/michal-kania-logo.jpg" alt="Michał Kania Astrophotography" />
       </a>
       <nav className="nav" aria-label="Widoki">
@@ -300,10 +300,6 @@ export function TopBar() {
       <div className="topbar-right">
         <LocationPicker />
         <DatePicker />
-        <a className="home-link" href="https://www.konuzastro.pl" title="Wróć do galerii">
-          <ExternalLink size={13} />
-          <span>konuzastro.pl</span>
-        </a>
       </div>
     </header>
   )
