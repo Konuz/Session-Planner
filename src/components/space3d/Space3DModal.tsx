@@ -1,7 +1,7 @@
 // Okno „Pozycja 3D” (ładowane leniwie z widoku Niebo): skale Droga Mleczna i Wszechświat lokalny oraz stan
 // Obserwatorium, do którego z obu skal prowadzi przejście „Rozłóż zdjęcie 3D” (i z którego wraca). Kopuła Nieba zostaje
 // pod spodem bez zmian.
-import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import { fmtDistance } from '../../lib/format'
 import { distanceDomain, observatoryItems, observatoryPosition, structureViewPose } from '../../lib/observatory'
 import type { SpaceScale } from '../../lib/space3d'
@@ -76,6 +76,45 @@ function Space3DWindow({ session }: { session: PhotoSession }) {
   const [stageHeight, setStageHeight] = useState<number | null>(null)
   const [toolbarSlot, setToolbarSlot] = useState<HTMLDivElement | null>(null)
   const [summary, setSummary] = useState<HTMLDivElement | null>(null)
+  // FLIP przy przełożeniu paneli w nurkowaniu: pasek narzędzi przechodzi w fazie wejścia między dołem okna (skala) a górą
+  // (zdjęcie), a nagłówek zmienia wysokość, więc scena i panele przeskakiwały o kilkadziesiąt pikseli. Teraz ruszają
+  // z dawnych miejsc i dojeżdżają razem z przejściami paneli w CSS, a pasek narzędzi pojawia się w nowym miejscu płynnie.
+  const panelShift = useRef<{ tops: Map<Element, number>; ms: number } | null>(null)
+  const panelAnimations = useRef<Animation[]>([])
+  // Ref, bo `onPhase` nurkowania zostaje z domknięciem z jego startu.
+  const panelsRef = useRef(panels)
+  panelsRef.current = panels
+  const setDivePanels = useCallback((next: boolean, direction: DiveDirection) => {
+    if (next === panelsRef.current) return
+    const moving = stage?.parentElement?.querySelectorAll(':scope > :is(.obs-stage, .obs-aside, .obs-histogram, .obs-legend, .space-toolbar)') ?? []
+    panelShift.current = { tops: new Map([...moving].map((el) => [el, el.getBoundingClientRect().top])), ms: DIVE_PHASE_MS[direction].enter }
+    setPanels(next)
+  }, [stage])
+  useLayoutEffect(() => {
+    const shift = panelShift.current
+    panelShift.current = null
+    if (!shift || !stage) return
+    // Położenia „przed” zmierzone z bieżącym przesunięciem (zawrócenie w trakcie), „po” już bez niego.
+    for (const animation of panelAnimations.current) animation.cancel()
+    panelAnimations.current = []
+    // Ta sama krzywa co przejścia paneli w CSS (`--ease-std`).
+    const options = { duration: shift.ms, easing: getComputedStyle(stage).getPropertyValue('--ease-std').trim() || 'ease' }
+    const stageBefore = shift.tops.get(stage) ?? 0
+    const stageAfter = stage.getBoundingClientRect().top
+    for (const [el, top] of shift.tops) {
+      const now = el.getBoundingClientRect().top
+      const dy = top - now
+      if (Math.abs(dy) < 1) continue
+      // Pasek narzędzi, który przeskoczył na drugą stronę sceny (szeroki ekran), nie jedzie przez nią, tylko pojawia się
+      // w drugiej połowie: w pierwszej jego nowe miejsce zajmują jeszcze znikające panele (przy powrocie rozkład
+      // odległości i legenda u dołu, przy wejściu scena u góry) i napisy nachodziły na siebie. Na telefonie zostaje
+      // w swoim wierszu i przesuwa się jak reszta.
+      const crossed = el.classList.contains('space-toolbar') && (top < stageBefore) !== (now < stageAfter)
+      panelAnimations.current.push(crossed
+        ? el.animate([{ opacity: 0 }, { opacity: 1 }], { ...options, duration: shift.ms / 2, delay: shift.ms / 2, fill: 'backwards' })
+        : el.animate([{ transform: `translateY(${dy}px)` }, { transform: 'none' }], options))
+    }
+  }, [panels, stage])
   const galaxy = settings.scale === 'galaxy'
   const diving = mode === 'in' || mode === 'out'
   const { stars, retry } = useGaiaStars(session, !!activePhoto && (galaxy || session.editing || obsAlive || mode !== 'scale'))
@@ -121,6 +160,8 @@ function Space3DWindow({ session }: { session: PhotoSession }) {
   const settle = useCallback((target: 'scale' | 'photo', pose = diveRef.current?.spacePose ?? entry.current?.pose ?? null) => {
     diveRef.current?.cancel()
     diveRef.current = null
+    for (const animation of panelAnimations.current) animation.cancel()
+    panelAnimations.current = []
     const obs = obsScene.current
     if (target === 'photo' && obs) {
       obs.setProgress(1)
@@ -189,14 +230,14 @@ function Space3DWindow({ session }: { session: PhotoSession }) {
       seamProgress,
       imageAspect: activePhoto.height / activePhoto.width,
       spacePose: direction === 'out' ? spacePose ?? undefined : undefined,
-      onPhase: (phase, dir) => { if (phase === 'enter') setPanels(dir === 'in') },
+      onPhase: (phase, dir) => { if (phase === 'enter') setDivePanels(dir === 'in', dir) },
       onObservatoryFrame: () => setObsVisible(true),
       onDone: (dir) => { diveRef.current = null; setMode(dir === 'in' ? 'photo' : 'scale') },
     })
     if (direction === 'in') entry.current = { scale: settings.scale, pose: dive.spacePose }
     diveRef.current = dive
     setMode(direction)
-  }, [activePhoto, handle, sceneGuide, settings.scale, settle, stage])
+  }, [activePhoto, handle, sceneGuide, settings.scale, settle, stage, setDivePanels])
 
   function unfold() {
     session.setEditing(false)
@@ -235,7 +276,7 @@ function Space3DWindow({ session }: { session: PhotoSession }) {
     }
     setPendingScale(action.then)
     if (action.type === 'reverse-or-cancel') {
-      if (diveRef.current?.reverse()) { setMode('out'); setPanels(false) }
+      if (diveRef.current?.reverse()) { setMode('out'); setDivePanels(false, 'out') }
       else settle('scale')
     }
     // after-return: powrót już trwa, zmiana zakładki czeka na jego koniec.

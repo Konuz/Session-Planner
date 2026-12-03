@@ -1088,10 +1088,14 @@ input[type='checkbox']:indeterminate::after { content: ''; width: 8px; height: 2
 .obs-window.space-window.is-diving { transition: grid-template-columns var(--dive-enter, 0.9s) var(--ease-std), column-gap var(--dive-enter, 0.9s) var(--ease-std); }
 .space-window > .obs-toolbar, .space-window > .obs-stage, .space-window > .obs-aside, .space-window > .obs-histogram, .space-window > .obs-legend { margin-top: 10px; }
 .space-window .obs-stage { grid-column: 1; grid-row: 3; }
+/* Stałe wiersze paneli pod sceną: w skali pasek narzędzi schodzi na dół i zwalnia wiersz 2, a panele bez wiersza
+   wskakiwały w niego (rozkład odległości zwijał się przy powrocie nad sceną, legenda pod paskiem). */
+.space-window > .obs-histogram { grid-row: 4; }
+.space-window > .obs-legend { grid-row: 5; }
 .space-window > .obs-histogram, .space-window > .obs-legend, .space-window > .obs-aside { overflow: clip; }
 .space-window.is-diving > .obs-histogram, .space-window.is-diving > .obs-legend, .space-window.is-diving > .obs-aside { transition: height var(--dive-enter, 0.9s) var(--ease-std), margin var(--dive-enter, 0.9s) var(--ease-std), padding var(--dive-enter, 0.9s) var(--ease-std), opacity var(--dive-enter, 0.9s) var(--ease-std); }
 .obs-window.space-window.is-scale { grid-template-columns: minmax(0, 1fr) 0px; column-gap: 0; }
-.space-window.is-scale > .space-toolbar { grid-row: -2; }
+.space-window.is-scale > .space-toolbar { grid-row: 6; }
 .space-window.is-scale > .obs-histogram, .space-window.is-scale > .obs-legend { height: 0; margin-top: 0; padding-top: 0; padding-bottom: 0; border-width: 0; opacity: 0; }
 .space-window.is-scale > .obs-aside { height: 0; margin-top: 0; padding: 0; border-width: 0; opacity: 0; }
 .space-window.is-diving .obs-layer > :not(.obs-canvas) { transition: opacity var(--dive-enter, 0.9s) var(--ease-std), visibility var(--dive-enter, 0.9s); }
@@ -1213,8 +1217,9 @@ input[type='checkbox']:indeterminate::after { content: ''; width: 8px; height: 2
 .obs-error { top: 58px; }
 .obs-reference { position: absolute; left: 12px; bottom: 34px; width: 170px; padding: 6px; border: 1px solid var(--border-strong); background: rgba(11, 13, 23, 0.85); }
 .obs-reference .label { font-size: 9px; }
-.obs-reference > div { position: relative; margin-top: 4px; }
-.obs-reference img { display: block; width: 100%; }
+/* Obraz mieści się w kwadracie szerokości panelu (wysokie zdjęcia zasłaniały scenę); celownik w % obrazu. */
+.obs-reference > div { position: relative; width: fit-content; margin: 4px auto 0; }
+.obs-reference img { display: block; max-width: 156px; max-height: 156px; }
 .obs-crosshair { position: absolute; width: 14px; height: 14px; margin: -7px 0 0 -7px; border: 1px solid var(--accent); border-radius: 50%; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.7); }
 .obs-hint { position: absolute; bottom: 10px; left: 50%; transform: translateX(-50%); font: 10px var(--mono); white-space: nowrap; pointer-events: none; }
 .obs-aside { grid-column: 2; grid-row: 3 / 5; display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; gap: 8px; min-height: 0; padding: 10px; border: 1px solid var(--border); font-size: 11px; }
@@ -1287,6 +1292,7 @@ input[type='checkbox']:indeterminate::after { content: ''; width: 8px; height: 2
   .obs-aside { grid-column: 1; grid-row: auto; }
   .obs-list { height: 260px; }
   .obs-reference { left: 8px; bottom: 8px; width: 96px; padding: 4px; }
+  .obs-reference img { max-width: 86px; max-height: 86px; }
   .obs-reference .label { font-size: 8px; }
   .obs-histogram { grid-column: 1; }
   .obs-legend .faint, .obs-hint { display: none; }

@@ -405,6 +405,14 @@ export class ObservatoryScene {
     this.renderer.initTexture(texture)
     for (const card of this.cards.values()) if (card.material.map) this.renderer.initTexture(card.material.map)
     for (const anchorMap of anchorTextures.values()) this.renderer.initTexture(anchorMap)
+    // Ziemia wygasa w nurkowaniu, a przezroczysty materiał to inny wariant shadera (bez OPAQUE): bez kompilacji z góry
+    // jego link blokował klatkę w ruchu (ok. 40 ms przy pierwszym nurkowaniu). Wariant zostaje w pamięci podręcznej
+    // programów materiału; `compileAsync` niżej ustawia z powrotem bieżący.
+    if (this.earth) {
+      setEarthOpacity(this.earth.mesh, 0.5)
+      this.renderer.compile(this.scene, this.camera)
+      setEarthOpacity(this.earth.mesh, this.fade.earth)
+    }
     this.ready = false
     const token = ++this.dataToken
     void this.renderer.compileAsync(this.scene, this.camera).catch(() => {}).then(() => { if (token === this.dataToken) { this.ready = true; this.dirty = true } })
@@ -561,12 +569,14 @@ export class ObservatoryScene {
     return depth > 0.1 ? sprite.scale.x / depth : 0
   }
 
-  private screenRadius(sprite: THREE.Sprite): number {
-    return this.spriteScreenScale(sprite) * this.camera.projectionMatrix.elements[5] * this.renderer.domElement.clientHeight / 4
+  // `viewHeight` z `placeLabels`: odczyt `clientHeight` między zapisami stylów podpisów wymuszał układ strony przy każdym
+  // podpisie (ok. 45 ms w pierwszej klatce powrotu do skali, gdy podpisy naraz się pokazują).
+  private screenRadius(sprite: THREE.Sprite, viewHeight = this.renderer.domElement.clientHeight): number {
+    return this.spriteScreenScale(sprite) * this.camera.projectionMatrix.elements[5] * viewHeight / 4
   }
 
-  private ringOuterRadiusPx(): number {
-    return this.ring.scale.x * this.camera.projectionMatrix.elements[5] * this.renderer.domElement.clientHeight / 4 * RING_OUTER_RATIO
+  private ringOuterRadiusPx(viewHeight = this.renderer.domElement.clientHeight): number {
+    return this.ring.scale.x * this.camera.projectionMatrix.elements[5] * viewHeight / 4 * RING_OUTER_RATIO
   }
 
   /** Dopasowuje rozmiar pierścienia zaznaczenia do widocznej karty wycinka i chowa miniaturę, gdy karta ją pokrywa. */
@@ -860,8 +870,8 @@ export class ObservatoryScene {
       const cx = (v.x + 1) / 2 * width
       const cy = (1 - v.y) / 2 * height
       const cardAtCenter = card.visible && (!byMarker || this.arrival >= 1)
-      const cardRadiusPx = cardAtCenter ? this.screenRadius(card) : 0
-      const ringRadiusPx = this.ring.visible && item.id === marked ? this.ringOuterRadiusPx() : 0
+      const cardRadiusPx = cardAtCenter ? this.screenRadius(card, height) : 0
+      const ringRadiusPx = this.ring.visible && item.id === marked ? this.ringOuterRadiusPx(height) : 0
       const outerRadiusPx = Math.max(cardRadiusPx, ringRadiusPx)
       const placed = placeCutoutLabel({
         cx,
