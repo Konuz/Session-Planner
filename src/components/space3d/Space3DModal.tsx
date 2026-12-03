@@ -12,7 +12,7 @@ import Observatory from '../observatory/Observatory'
 import type { ObservatoryScene } from '../observatory/scene'
 import Space3D, { type Space3DHandle } from '../Space3D'
 import { SpaceDive, restoreSpace } from './dive'
-import { GalaxyPhotoBar, PhotoCutEditor, PhotoFlatView, PhotoImport, PhotoMessages, PhotoTasks } from './PhotoEditing'
+import { PhotoCutEditor, PhotoFileInput, PhotoFlatView, PhotoImport, PhotoMenu, PhotoMessages, PhotoTasks } from './PhotoEditing'
 import { usePhotoGuide } from './photoGuide'
 import { useCutDistances, useGaiaStars, usePhotoSession, useRegressor, type PhotoSession } from './photoSession'
 import { PhotoUnfold } from './PhotoUnfold'
@@ -36,9 +36,12 @@ function Space3DWindow({ session }: { session: PhotoSession }) {
   const close = useCallback(() => setOpen(false), [setOpen])
   const o = useSelected()
   const project = session.project
+  // Stan rozłożenia z poprzedniego otwarcia okna: rozłożone zdjęcie wraca od razu jako Obserwatorium, bez nurkowania.
+  const [startUnfolded] = useState(() => !!project && useStore.getState().space3DUnfolded)
+  const setUnfolded = useStore((s) => s.setSpace3DUnfolded)
   const [photoActive, setPhotoActive] = useState(true)
   const [photoProjectId, setPhotoProjectId] = useState(project?.id)
-  const [obsAlive, setObsAlive] = useState(false)
+  const [obsAlive, setObsAlive] = useState(startUnfolded)
   const [obsVisible, setObsVisible] = useState(false)
   const [obsProject, setObsProject] = useState(project)
   const [pendingScale, setPendingScale] = useState<SpaceScale | null>(null)
@@ -66,8 +69,8 @@ function Space3DWindow({ session }: { session: PhotoSession }) {
   const [handle, setHandle] = useState<Space3DHandle | null>(null)
   const handleRef = useRef(handle)
   handleRef.current = handle
-  const [mode, setMode] = useState<Mode>('scale')
-  const [panels, setPanels] = useState(false)
+  const [mode, setMode] = useState<Mode>(startUnfolded ? 'photo' : 'scale')
+  const [panels, setPanels] = useState(startUnfolded)
   const diveRef = useRef<SpaceDive | null>(null)
   const entry = useRef<{ scale: SpaceScale; pose: SpaceDive['spacePose'] } | null>(null)
   const obsScene = useRef<ObservatoryScene | null>(null)
@@ -120,7 +123,11 @@ function Space3DWindow({ session }: { session: PhotoSession }) {
   const { stars, retry } = useGaiaStars(session, !!activePhoto && (galaxy || session.editing || obsAlive || mode !== 'scale'))
   const { jobs: regressorJobs, progress } = useRegressor(session, stars.status === 'error')
   const regressor = { ...progress, running: [...regressorJobs.values()].some((job) => job.status === 'running') }
+  // Przy montowaniu okna bez resetu: stan startowy ustala `startUnfolded`.
+  const resetProjectId = useRef(project?.id)
   useEffect(() => {
+    if (resetProjectId.current === project?.id) return
+    resetProjectId.current = project?.id
     if (diveRef.current) {
       if (handleRef.current) restoreSpace(handleRef.current, guideRef.current, entry.current?.pose ?? null)
       diveRef.current.cancel()
@@ -243,6 +250,16 @@ function Space3DWindow({ session }: { session: PhotoSession }) {
     session.setEditing(false)
     startDive('in')
   }
+  // Edytor wycinków, wczytywanie i jego komunikaty są tylko w skali: z Obserwatorium i nurkowania lista wraca od razu.
+  function editCuts() {
+    if (mode === 'scale') { session.setEditing(!session.editing); return }
+    session.setEditing(true)
+    settle('scale')
+  }
+  function pickPhoto() {
+    if (mode !== 'scale') settle('scale')
+    inputRef.current?.click()
+  }
   // Scena 3D montowana po pierwszym malowaniu okna (rAF, potem zadanie po klatce): budowa sceny (punkty, kontekst WebGL,
   // shadery) nie opóźnia pojawienia się okna, a przelot startowy rusza z jej pierwszą klatką.
   const [sceneMounted, setSceneMounted] = useState(false)
@@ -296,6 +313,8 @@ function Space3DWindow({ session }: { session: PhotoSession }) {
     ;(window as unknown as { __spaceFrames?: () => { space: number | null; observatory: number | null } }).__spaceFrames = () => ({ space: handle?.renderer.info.render.frame ?? null, observatory: obsScene.current?.frames ?? null })
   }, [handle])
   useEffect(() => { if (!activePhoto && mode !== 'scale') settle('scale') }, [activePhoto, mode, settle])
+  // Zamknięcie w trakcie wejścia zapamiętuje zdjęcie jako rozłożone, w trakcie powrotu jako złożone.
+  useEffect(() => { setUnfolded(mode === 'photo' || mode === 'in') }, [mode, setUnfolded])
   useEffect(() => {
     if (!handle || !editing) return
     handle.setExternal(true)
@@ -324,7 +343,7 @@ function Space3DWindow({ session }: { session: PhotoSession }) {
     title={activePhoto ? activePhoto.name : o ? `${o.id}${o.namePl ? ` · ${o.namePl}` : ''}` : 'Wybierz obiekt'}
     subtitle={showPhoto ? 'Obiekty zdjęcia wzdłuż linii widzenia' : undefined}
     summaryRef={setSummary}
-    summary={!showPhoto && o ? <strong>{activePhoto && `${o.id} · `}{dist !== null ? `Od Ziemi ≈ ${fmtDistance(dist)}` : 'Odległość od Ziemi nieznana'}</strong> : null}
+    summary={!activePhoto && o ? <strong>{dist !== null ? `Od Ziemi ≈ ${fmtDistance(dist)}` : 'Odległość od Ziemi nieznana'}</strong> : null}
     className={`space-window ${panels ? 'is-photo' : 'is-scale'}${diving ? ' is-diving' : ''}${editing ? ' is-editing' : ''}`}
     // Panele wsuwają się i zwijają przez całą fazę wejścia danego kierunku (naprzód dłużej niż wstecz).
     style={{
@@ -333,8 +352,10 @@ function Space3DWindow({ session }: { session: PhotoSession }) {
     } as CSSProperties}
     onClose={close}
   >
-    <SpaceToolbar settings={pendingScale ? { ...settings, scale: pendingScale } : settings} onScale={chooseScale} crumb={showPhoto ? activePhoto.name : undefined}
-      onConstellationView={handle && mode === 'scale' && !editing ? handle.viewConstellation : undefined}>
+    <SpaceToolbar settings={pendingScale ? { ...settings, scale: pendingScale } : settings} onScale={chooseScale} photoState={showPhoto}
+      onConstellationView={handle && mode === 'scale' && !editing ? handle.viewConstellation : undefined}
+      photoMenu={activePhoto && <PhotoMenu session={session} onUnfold={mode === 'scale' ? unfold : undefined} onEdit={editCuts} onPick={pickPhoto} onRetryStars={retry}
+        starsError={mode !== 'photo' && stars.status === 'error' ? stars.message ?? '' : undefined} />}>
       {showPhoto && <div ref={setToolbarSlot} className="space-toolbar-slot" />}
     </SpaceToolbar>
     <div ref={setStage} className="obs-stage space-stage">
@@ -347,10 +368,10 @@ function Space3DWindow({ session }: { session: PhotoSession }) {
           zajmują jego przyciski. */}
       {project && !session.busy && <PhotoTasks stars={stars} regressor={regressor} />}
       {activePhoto && <PhotoUnfold key={activePhoto.id} session={session} scale={settings.scale} visible={mode === 'scale'} guideRef={guideRef} />}
+      <PhotoFileInput session={session} inputRef={inputRef} />
       {mode === 'scale' && <>
         <PhotoImport session={session} inputRef={inputRef} showButton={!activePhoto} onActivate={activatePhoto} />
         <PhotoMessages session={session} />
-        {activePhoto && <GalaxyPhotoBar session={session} stars={stars} onUnfold={unfold} onPick={() => inputRef.current?.click()} onRetryStars={retry} />}
         {editing && <PhotoFlatView session={session} />}
       </>}
     </div>

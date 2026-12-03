@@ -10,6 +10,7 @@ import { CATEGORY_LABELS, PHOTO_UNFOLD_MS, byDistance, categoryCounts, distanceD
 import { photoCropSquare, photoCutAnchor, type PhotoProject } from '../../lib/photo'
 import { useStore } from '../../state/store'
 import { Range } from '../Range'
+import { Select } from '../Select'
 import type { StarsStatus } from '../space3d/photoSession'
 import { DistanceHistogram } from './DistanceHistogram'
 import { ObjectList, itemKind } from './ObjectList'
@@ -172,12 +173,13 @@ export default function Observatory({ project, slots, stars, onRetryStars, divin
       {span ? <><strong>Obiekty w 3D: {withDistance.length}</strong><span>{fmtDistance(span[0])} — {fmtDistance(span[1])}</span></> : <strong>Brak obiektów z odległością w tej grupie</strong>}
     </>, slots.summary)}
     {slots.toolbar && createPortal(<>
-      <select className="control" aria-label="Grupa obiektów" value={category} onChange={(e) => setCategory(e.target.value as CategoryFilter)}>
-        {(Object.keys(CATEGORY_LABELS) as CategoryFilter[]).map((c) => <option key={c} value={c}>{CATEGORY_LABELS[c]} ({counts[c]})</option>)}
-      </select>
-      <div className="obs-tabs" role="tablist" aria-label="Widok kamery">
-        {VIEWS.map((v) => <button key={v.id} type="button" role="tab" aria-selected={view === v.id} className={`toggle-chip${view === v.id ? ' on' : ''}`} title={view === v.id ? 'Kliknij ponownie, aby dopasować widok' : undefined} onClick={() => { if (view === v.id) sceneRef.current?.setView(v.id); else setView(v.id) }}>{v.label}</button>)}
-      </div>
+      {/* Widok kamery zaraz za listą „Zdjęcie”; wybór bieżącego widoku dopasowuje go ponownie. */}
+      <Select value={view} ariaLabel="Widok kamery" className="control constellation-select" listClassName="constellation-list"
+        options={VIEWS.map((v) => ({ value: v.id, label: v.label }))}
+        onChange={(id) => { if (id === view) sceneRef.current?.setView(view); else setView(id as ObservatoryView) }} />
+      <Select value={category} ariaLabel="Grupa obiektów" className="control constellation-select" listClassName="constellation-list"
+        options={(Object.keys(CATEGORY_LABELS) as CategoryFilter[]).map((c) => ({ value: c, label: `${CATEGORY_LABELS[c]} (${counts[c]})` }))}
+        onChange={(c) => setCategory(c as CategoryFilter)} />
     </>, slots.toolbar)}
     {createPortal(<div className={`obs-layer${hidden ? ' is-hidden' : ''}`}>
       <div ref={hostRef} className="obs-canvas" />

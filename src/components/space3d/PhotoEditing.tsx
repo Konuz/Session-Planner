@@ -1,7 +1,7 @@
 // Wspólna część zdjęcia w oknie „Pozycja 3D” (obie skale): wczytanie, komunikaty, płaski widok edycji okręgów
 // i panel wycinków ze źródłami odległości. Rozkładanie zdjęcia robi Obserwatorium, do którego z obu skal
 // prowadzi nurkowanie.
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { catalogOf, DEFAULT_ANNOTATION_COLORS, EXTRA_CATALOGS, TYPE_INFO } from '../../lib/catalog'
 import { hasDistance, MAX_RELATIVE_UNCERTAINTY, measurementDistance, newestCutMeasurement, NO_DISTANCE, REGRESSOR_TYPES, SCOPE_LABELS, type DistanceScope } from '../../lib/distance'
 import { coveredPhotoCircles, cutsInThreeD, distanceSummary, PHOTO_CATALOG_LABELS, photoFrame, type PhotoCatalogKind, type PhotoCut, type PhotoDistances } from '../../lib/photo'
@@ -9,15 +9,20 @@ import { hasUnsavedPhoto } from '../../lib/photoStorage'
 import { useCatalog } from '../../state/data'
 import { useStore } from '../../state/store'
 import { CloseButton } from '../CloseButton'
+import { useOutside } from '../TopBar'
 import type { PhotoSession, RegressorJob, StarsStatus } from './photoSession'
 
 const ACCEPT = '.jpg,.jpeg,.png,.webp,.tif,.tiff,.fit,.fits,.fts'
 
-/** Ukryte pole pliku (zawsze w oknie) i przycisk wczytania w lewym górnym rogu sceny. */
+/** Ukryte pole pliku, zawsze w oknie: „Zmień zdjęcie” z listy zdjęcia działa też w stanie zdjęcia. */
+export function PhotoFileInput({ session, inputRef }: { session: PhotoSession; inputRef: RefObject<HTMLInputElement | null> }) {
+  return <input ref={inputRef} type="file" hidden accept={ACCEPT} onChange={(e) => { const file = e.target.files?.[0]; if (file) session.upload(file); e.target.value = '' }} />
+}
+
+/** Przycisk wczytania w lewym górnym rogu sceny. */
 export function PhotoImport({ session, inputRef, showButton, onActivate }: { session: PhotoSession; inputRef: RefObject<HTMLInputElement | null>; showButton: boolean; onActivate?(): void }) {
   const { project, busy, ready } = session
   return <div className="photo-import">
-    <input ref={inputRef} type="file" hidden accept={ACCEPT} onChange={(e) => { const file = e.target.files?.[0]; if (file) session.upload(file); e.target.value = '' }} />
     {(showButton || busy) && <button className="button small" onClick={() => inputRef.current?.click()} disabled={busy}>{busy ? 'Rozwiązywanie zdjęcia…' : 'Rozłóż zdjęcie'}</button>}
     {showButton && !busy && project && onActivate && <button type="button" className="button small photo-restore" title={`Pokaż zdjęcie: ${project.name}`} onClick={onActivate}><span>Pokaż zdjęcie: {project.name}</span></button>}
     {busy && <button className="button small" onClick={session.cancelUpload}>Anuluj</button>}
@@ -36,29 +41,26 @@ export function PhotoMessages({ session }: { session: PhotoSession }) {
   </>
 }
 
-/** Widok edycji: płaskie zdjęcie z okręgami wycinków na całej scenie (nad paskiem zdjęcia). Okręgi pokazują położenie
+/** Widok edycji: płaskie zdjęcie z okręgami wycinków na całej scenie. Okręgi pokazują położenie
  *  z rozwiązania i służą tylko do zaznaczania (klik w obwódkę); bez przesuwania i zmiany promienia. */
 export function PhotoFlatView({ session }: { session: PhotoSession }) {
   const { project, activeId, setActiveId } = session
   const colors = useStore((s) => s.annotationColors)
   const svgRef = useRef<SVGSVGElement>(null)
-  const [size, setSize] = useState({ width: 800, height: 520, bar: 63 })
+  const [size, setSize] = useState({ width: 800, height: 520 })
   const prefix = useId().replace(/:/g, '')
   useLayoutEffect(() => {
     const svg = svgRef.current
     if (!svg) return
-    // Zdjęcie kończy się nad paskiem zdjęcia (na telefonie pasek ma dwa wiersze przycisków).
-    const bar = svg.parentElement?.querySelector<HTMLElement>('.photo-controls')
-    const measure = () => setSize({ width: Math.max(1, svg.clientWidth), height: Math.max(1, svg.clientHeight), bar: bar?.offsetHeight ?? 0 })
+    const measure = () => setSize({ width: Math.max(1, svg.clientWidth), height: Math.max(1, svg.clientHeight) })
     measure()
     const ro = new ResizeObserver(measure)
     ro.observe(svg)
-    if (bar) ro.observe(bar)
     return () => ro.disconnect()
   }, [])
   if (!project) return null
   const { width, height } = size
-  const frame = photoFrame(width, height, project, { top: 16, bottom: (size.bar ? size.bar + 12 : 0) + 16, side: 16 })
+  const frame = photoFrame(width, height, project, { top: 16, bottom: 16, side: 16 })
   // Okręgi zaznaczonych obiektów rozwiązania (odznaczony tylko, gdy jest wybrany na liście); bez odległości bledsze.
   // Od największego, żeby obwódki mniejszych okręgów leżały na wierzchu.
   const inThreeD = new Set(cutsInThreeD(project.cuts))
@@ -215,25 +217,26 @@ export function PhotoCutEditor({ session, regressorJobs }: { session: PhotoSessi
   </div>
 }
 
-/** Pasek zdjęcia w obu skalach: miejsce i wymiary jak pasek starej nakładki, bez suwaka. */
-export function GalaxyPhotoBar({ session, stars, onUnfold, onPick, onRetryStars }: { session: PhotoSession; stars: StarsStatus; onUnfold(): void; onPick(): void; onRetryStars(): void }) {
-  const { project, editing, setEditing } = session
-  if (!project) return null
-  const enabled = cutsInThreeD(project.cuts).length
-  return <div className="photo-controls">
-    <div className="photo-heading">
-      <span title={project.name}>{project.name}</span>
-      <span className="dim">
-        {stars.status === 'error' && <span className="photo-notice" title={stars.message}>Gwiazdy Gaia: błąd · <button type="button" className="link-button" onClick={onRetryStars}>ponów</button> · </span>}
-        {enabled}/{project.cuts.length} obiektów w 3D
-      </span>
-    </div>
-    <div className="photo-timeline photo-actions">
-      <button type="button" className="button small" title="Przejście do Obserwatorium: gwiazdy Gaia i obiekty w swoich odległościach" onClick={() => { setEditing(false); onUnfold() }}>Rozłóż zdjęcie 3D</button>
-      <button type="button" className={`button small${editing ? ' active' : ''}`} aria-expanded={editing} onClick={() => setEditing(!editing)}>Edytuj wycinki</button>
-      <button type="button" className="button small" onClick={onPick} disabled={session.busy}>Zmień zdjęcie</button>
-      <button type="button" className="button small" onClick={() => { setEditing(false); session.change(null) }}>Usuń</button>
-    </div>
+/** Lista „Zdjęcie” w pasku narzędzi zaraz za skalami, we wszystkich stanach okna. Bez `onUnfold` (stan zdjęcia i nurkowanie)
+ *  nie ma pozycji „Rozłóż zdjęcie 3D”; `starsError` tylko tam, gdzie błędu gwiazd Gaia nie pokazuje Obserwatorium. */
+export function PhotoMenu({ session, starsError, onUnfold, onEdit, onPick, onRetryStars, defaultOpen = false }: {
+  session: PhotoSession; starsError?: string; onUnfold?(): void; onEdit(): void; onPick(): void; onRetryStars(): void; defaultOpen?: boolean
+}) {
+  const [open, setOpen] = useState(defaultOpen)
+  const ref = useRef<HTMLDivElement>(null)
+  const close = useCallback(() => setOpen(false), [])
+  useOutside(ref, close, open)
+  if (!session.project) return null
+  const run = (action: () => void) => () => { setOpen(false); action() }
+  return <div className="photo-menu" ref={ref}>
+    <button type="button" className={`button small${open ? ' active' : ''}`} aria-expanded={open} aria-haspopup="menu" onClick={() => setOpen(!open)}>Zdjęcie</button>
+    {open && <div className="popover custom-select-list photo-menu-list" role="menu" aria-label="Zdjęcie">
+      {onUnfold && <button type="button" role="menuitem" title="Przejście do Obserwatorium: gwiazdy Gaia i obiekty w swoich odległościach" onClick={run(onUnfold)}>Rozłóż zdjęcie 3D</button>}
+      <button type="button" role="menuitemcheckbox" aria-checked={session.editing} className={session.editing ? 'on' : undefined} onClick={run(onEdit)}>Edytuj wycinki</button>
+      <button type="button" role="menuitem" disabled={session.busy} onClick={run(onPick)}>Zmień zdjęcie</button>
+      <button type="button" role="menuitem" onClick={run(() => { session.setEditing(false); session.change(null) })}>Usuń</button>
+      {starsError !== undefined && <button type="button" role="menuitem" className="photo-menu-error" title={starsError} onClick={run(onRetryStars)}>Gwiazdy Gaia: błąd · ponów</button>}
+    </div>}
   </div>
 }
 

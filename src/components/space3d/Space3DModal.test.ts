@@ -48,7 +48,7 @@ vi.mock('./photoSession', () => ({
 }))
 
 import Space3DModal, { scaleChoiceAction, shouldSkipDive } from './Space3DModal'
-import { PhotoCutEditor, PhotoFlatView, PhotoImport, PhotoTasks } from './PhotoEditing'
+import { PhotoCutEditor, PhotoFlatView, PhotoImport, PhotoMenu, PhotoTasks } from './PhotoEditing'
 
 it('nie pokazuje okna z tymczasową skalą, dopóki sesja nie odczyta zapisanego zdjęcia', () => {
   sessionState.restoring = true
@@ -56,7 +56,7 @@ it('nie pokazuje okna z tymczasową skalą, dopóki sesja nie odczyta zapisanego
   expect(renderToString(createElement(Space3DModal))).toBe('')
 })
 
-it('we Wszechświecie lokalnym używa tego samego paska przycisków co w Drodze Mlecznej, bez osobnej „Osi odległości”', () => {
+it('we Wszechświecie lokalnym używa tej samej listy zdjęcia co w Drodze Mlecznej, bez osobnej „Osi odległości”', () => {
   sessionState.restoring = false
   sessionState.project = {
     version: 3, id: 'galaxies', name: 'Galaktyki', image: 'galaxies.jpg', width: 1600, height: 900, createdAt: 0, stars: null,
@@ -71,12 +71,31 @@ it('we Wszechświecie lokalnym używa tego samego paska przycisków co w Drodze 
   expect(html).not.toContain('M 81 · Galaktyka Bodego')
   expect(html).toContain('Galaktyki')
   expect(html).not.toContain('Oś odległości')
-  expect(html).toContain('Rozłóż zdjęcie 3D')
-  expect(html).toContain('Edytuj wycinki')
-  expect(html).toContain('Zmień zdjęcie')
-  expect(html).toContain('Usuń')
-  // Przycisk „Zmień zdjęcie” występuje wyłącznie w dolnym pasku zdjęcia (nie w lewym górnym rogu).
-  expect(html.match(/Zmień zdjęcie/g)).toHaveLength(1)
+  // Akcje zdjęcia w jednej liście „Zdjęcie” w pasku narzędzi zaraz za skalami, bez ramki na scenie.
+  expect(html).not.toContain('photo-controls')
+  expect(html.match(/aria-haspopup="menu"/g)).toHaveLength(1)
+  expect(html).toMatch(/aria-label="Skala widoku 3D"[\s\S]*?<\/div><div class="photo-menu"><button[^>]*>Zdjęcie</)
+  // Lista zwinięta: bez przycisku „Zmień zdjęcie” w lewym górnym rogu.
+  expect(html).not.toContain('Zmień zdjęcie')
+})
+
+it('lista zdjęcia w skali: rozłożenie, edycja, zmiana i usunięcie; błąd gwiazd Gaia jako pozycja z ponowieniem', () => {
+  const project = { id: 'p', name: 'Zdjęcie testowe', cuts: [] } as unknown as PhotoProject
+  const session = { project, editing: true, busy: false } as PhotoSession
+  const html = renderToString(createElement(PhotoMenu, { session, starsError: 'Przekroczony czas', onUnfold: vi.fn(), onEdit: vi.fn(), onPick: vi.fn(), onRetryStars: vi.fn(), defaultOpen: true })).replace(/<!-- -->/g, '')
+  const items = [...html.matchAll(/role="menuitem(?:checkbox)?"[^>]*>([^<]+)</g)].map((m) => m[1])
+  expect(items).toEqual(['Rozłóż zdjęcie 3D', 'Edytuj wycinki', 'Zmień zdjęcie', 'Usuń', 'Gwiazdy Gaia: błąd · ponów'])
+  expect(html).toMatch(/role="menuitemcheckbox" aria-checked="true"/)
+  expect(html).not.toContain('Zdjęcie testowe')
+  expect(html).not.toContain('obiektów w 3D')
+})
+
+it('lista zdjęcia w Obserwatorium nie ma „Rozłóż zdjęcie 3D”', () => {
+  const project = { id: 'p', name: 'Zdjęcie testowe', cuts: [] } as unknown as PhotoProject
+  const session = { project, editing: false, busy: false } as PhotoSession
+  const html = renderToString(createElement(PhotoMenu, { session, onEdit: vi.fn(), onPick: vi.fn(), onRetryStars: vi.fn(), defaultOpen: true })).replace(/<!-- -->/g, '')
+  const items = [...html.matchAll(/role="menuitem(?:checkbox)?"[^>]*>([^<]+)</g)].map((m) => m[1])
+  expect(items).toEqual(['Edytuj wycinki', 'Zmień zdjęcie', 'Usuń'])
 })
 
 it('w Drodze Mlecznej również pokazuje okno obiektów zdjęcia (OBIEKTY ZDJĘCIA)', () => {
@@ -93,7 +112,8 @@ it('w Drodze Mlecznej również pokazuje okno obiektów zdjęcia (OBIEKTY ZDJĘC
   expect(plain).not.toContain('Informacje o skali')
   expect(plain).toContain('Droga Mleczna - test')
   expect(plain).not.toContain('M 81 · Galaktyka Bodego')
-  expect(plain).toContain('M 81 · Od Ziemi ≈ 12 mln lś')
+  // Nagłówek zdjęcia bez obiektu wybranego w katalogu.
+  expect(plain).not.toContain('Od Ziemi ≈')
   expect(plain).toContain('aria-label="Obiekty zdjęcia w przestrzeni"')
   expect(plain).toContain('OBIEKTY ZDJĘCIA')
   expect(plain).toContain('1 obiekt w przestrzeni')
@@ -206,4 +226,18 @@ it('pokazuje gwiazdy Gaia i regresor razem, każde z paskiem postępu, i znika p
   expect(queued).not.toContain('Gaia')
   expect(queued).toContain('Regresor odległości · w kolejce0/3')
   expect(renderToString(createElement(PhotoTasks, { stars: { status: 'error', message: 'x' }, regressor: { done: 4, total: 4, running: false } }))).toBe('')
+})
+
+it('otwiera się w stanie zapamiętanym przy zamknięciu: rozłożone zdjęcie jako Obserwatorium, złożone w skali', async () => {
+  const { useStore } = await import('../../state/store')
+  sessionState.restoring = false
+  sessionState.project = {
+    version: 3, id: 'galaxies', name: 'Galaktyki', image: 'galaxies.jpg', width: 1600, height: 900, createdAt: 0, stars: null,
+    cuts: [],
+    astrometry: { raDeg: 149, decDeg: 69, rmsPx: 1, matches: 20, edgeMatches: 5, edgeRmsPx: 1, totalMs: 1, wcs: null },
+  }
+  useStore.setState({ space3DUnfolded: true })
+  expect(renderToString(createElement(Space3DModal))).toContain('Obserwatorium 3D zdjęcia')
+  useStore.setState({ space3DUnfolded: false })
+  expect(renderToString(createElement(Space3DModal))).not.toContain('Obserwatorium 3D zdjęcia')
 })

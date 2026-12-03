@@ -650,23 +650,19 @@ input[type='checkbox']:indeterminate::after { content: ''; width: 8px; height: 2
   .pw-collapse svg { width: 14px; height: 14px; }
   .pw-note { display: none; }
 }
-.photo-controls { position: absolute; bottom: 12px; left: 12px; right: 12px; z-index: 5; padding: 8px 10px; border: 1px solid var(--border-strong); background: var(--card); }
-.photo-heading { display: flex; justify-content: space-between; gap: 8px; font: 10px var(--mono); margin-bottom: 5px; }
-.photo-heading > span:first-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.photo-timeline { display: flex; align-items: center; gap: 8px; font: 9px var(--mono); }
-.photo-timeline input[type=range] { flex: 1; min-width: 30px; }
-.photo-timeline .icon-button { color: var(--accent); flex: none; background: none; border: 0; display: grid; place-items: center; cursor: pointer; padding: 2px; transition: background 0.15s var(--ease-std), color 0.15s var(--ease-std); }
-.photo-timeline .icon-button:hover { background: var(--accent); color: #000; }
 .photo-editor { position: absolute; top: 55px; left: 12px; width: 228px; max-height: calc(100% - 190px); overflow-y: auto; z-index: 7; padding: 12px; border: 1px solid var(--border-strong); background: var(--card); font-size: 11px; }
 .photo-editor-heading { display: flex; justify-content: space-between; align-items: center; }
 .photo-editor-heading .close-button, .photo-error .close-button { width: 24px; height: 24px; padding: 3px; flex: none; }
 .photo-editor-heading .close-button svg, .photo-error .close-button svg { width: 14px; height: 14px; }
 .photo-editor p { margin: 8px 0; font-size: 10px; }
-.photo-object-list { max-height: 125px; overflow: auto; margin: 8px 0; }
+.photo-object-list { max-height: 125px; overflow: auto; margin: 8px 0; padding-right: 8px; }
 .photo-object-list > .photo-object-group { margin: 0; color: inherit; font-size: inherit; }
 .photo-object-group > summary { padding: 6px 0; color: var(--accent); font: 11px var(--mono); cursor: pointer; border-bottom: 1px solid var(--border); }
 .photo-object-group > summary > span { float: right; }
-.photo-object-group > summary > input { margin: 0 6px 0 4px; vertical-align: middle; cursor: pointer; }.photo-object-row { display: flex; align-items: center; gap: 7px; border-bottom: 1px solid var(--border); }
+.photo-object-group > summary > input { margin: 0 6px 0 4px; vertical-align: middle; cursor: pointer; }
+/* Obiekty o poziom niżej niż katalog: pole wyboru pod nazwą katalogu. */
+.photo-object-row { display: flex; align-items: center; gap: 7px; padding-left: 36px; border-bottom: 1px solid var(--border); }
+.photo-object-row > input { margin: 0; }
 .photo-object-row.active { background: var(--accent-faint); }
 .photo-object-list button { background: none; border: 0; text-align: left; cursor: pointer; flex: 1; min-width: 0; padding: 5px 0; display: flex; justify-content: space-between; gap: 5px; }
 .photo-object-list small { color: var(--text-dim); font-size: 9px; }
@@ -689,7 +685,6 @@ input[type='checkbox']:indeterminate::after { content: ''; width: 8px; height: 2
   .photo-save-error { top: 90px; }
   .photo-editor { top: 90px; max-height: calc(100% - 220px); }
   .photo-overlay { z-index: 1; }
-  .photo-controls { bottom: 12px; }
 }
 .sky-toolbar {
   display: flex;
@@ -1071,7 +1066,7 @@ input[type='checkbox']:indeterminate::after { content: ''; width: 8px; height: 2
   .planner-chart-toolbar > .button { margin-left: 0; }
 }
 
-.space-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.space-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .sky-toolbar .layers-popover { left: auto; right: 0; max-width: calc(100vw - 16px); overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
 .space-toolbar .constellation-select { height: 30px; min-height: 30px; padding: 0 10px; font-size: 10px; letter-spacing: 0.04em; border: 1px solid var(--accent); display: inline-flex; align-items: center; justify-content: space-between; gap: 8px; text-align: left; color: var(--text); cursor: pointer; }
 .constellation-picker { position: relative; }
@@ -1113,9 +1108,11 @@ input[type='checkbox']:indeterminate::after { content: ''; width: 8px; height: 2
 .space-toolbar { flex-wrap: wrap; gap: 8px 10px; }
 .space-toolbar .button.small { min-height: 30px; }
 .space-toolbar .popover.layers-popover { top: calc(100% + 6px); bottom: auto; left: auto; right: 0; width: 288px; max-width: calc(100vw - 24px); max-height: calc(100vh - 120px); overflow-y: auto; }
-.space-window.is-scale .space-toolbar :is(.layers-popover, .constellation-list) { top: auto; bottom: calc(100% + 6px); }
-.space-crumb { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--text-2); }
-.space-toolbar-slot, .space-toolbar-slot .obs-tabs { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.space-window.is-scale .space-toolbar :is(.layers-popover, .constellation-list, .photo-menu-list) { top: auto; bottom: calc(100% + 6px); }
+/* Lista zdjęcia zaraz za skalami (w skali pasek jest pod sceną, więc lista otwiera się w górę). */
+.photo-menu { position: relative; }
+.custom-select-list .photo-menu-error { color: var(--warn); }
+.space-toolbar-slot { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 /* Praca w tle przy zdjęciu (gwiazdy Gaia, regresor): lewy górny róg sceny, w stanie zdjęcia pod tytułem sceny. */
 .photo-tasks { position: absolute; top: 12px; left: 12px; z-index: 7; display: grid; gap: 8px; width: 230px; max-width: calc(100% - 24px); padding: 8px 10px; border: 1px solid var(--border-strong); background: rgba(11, 13, 23, 0.85); pointer-events: none; }
 .space-window:is(.is-photo, .is-diving) .photo-tasks { top: 58px; }
@@ -1146,16 +1143,13 @@ input[type='checkbox']:indeterminate::after { content: ''; width: 8px; height: 2
 @media (min-width: 651px) {
   .space-stage:has(.photo-restore) .photo-tasks { top: auto; bottom: 12px; }
 }
-/* Zdjęcie w Drodze Mlecznej: podpisy znaczników wycinków i pasek z przyciskami zamiast suwaka. */
+/* Zdjęcie w Drodze Mlecznej: podpisy znaczników wycinków. */
 .space-photo-label { z-index: 1; padding: 2px 6px; background: rgba(11, 13, 23, 0.85); border: 1px solid var(--border-strong); border-left-width: 2px; color: var(--text); }
 .space-photo-label.hovered { z-index: 2; border-color: var(--accent); }
 .space-photo-label.selected { border-color: var(--text); }
 .space-hint { top: 10px; bottom: auto; }
 .obs-leader { position: absolute; left: 0; top: 0; height: 1px; transform-origin: 0 0; background: var(--border-strong); opacity: 0.75; }
 .space-photo-label.dashed { border-style: dashed; color: var(--text-2); }
-.photo-actions { flex-wrap: wrap; gap: 6px; }
-.photo-actions .button.small { display: inline-flex; align-items: center; gap: 6px; height: 28px; min-height: 28px; }
-.link-button { padding: 0; border: 0; background: none; color: var(--accent); font: inherit; cursor: pointer; text-decoration: underline; }
 
 /* ---------- Obserwatorium 3D (okno nad sceną, układ wzorowany na SyQon, kolory z tokenów) ---------- */
 .observatory { position: fixed; inset: 0; z-index: 60; display: grid; padding: 18px; background: rgba(0, 0, 0, 0.9); }
@@ -1174,7 +1168,7 @@ input[type='checkbox']:indeterminate::after { content: ''; width: 8px; height: 2
 .obs-summary { display: grid; justify-items: end; gap: 2px; font-size: 11px; color: var(--text-2); }
 .obs-toolbar { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; padding: 8px; border: 1px solid var(--border); background: var(--bg-deep); }
 .obs-toolbar select { min-height: 30px; font: 11px var(--mono); }
-.obs-tabs { display: flex; gap: 6px; }
+.obs-tabs { display: flex; gap: 10px; }
 .obs-spacer { flex: 1; }
 .obs-stage { position: relative; min-height: 320px; overflow: hidden; border: 1px solid var(--border); background: radial-gradient(circle at 50% 40%, #071022, #000 75%); }
 .obs-canvas { position: absolute; inset: 0; }
@@ -1313,26 +1307,25 @@ input[type='checkbox']:indeterminate::after { content: ''; width: 8px; height: 2
   .space-window > .photo-editor { grid-column: 1; }
 }
 /* Wąskie ekrany: przyciski okna „Pozycja 3D” w równych kolumnach zamiast rzędów zawijanych po szerokości napisów.
-   Skale po połowie, „Warstwy” pod drugą skalą, w stanie zdjęcia lista grup na całą szerokość i cztery widoki kamery
-   (przy 380 px i mniej po dwa), przyciski paska zdjęcia dwa na dwa. */
+   Skale po połowie, „Warstwy” pod drugą skalą, „Zdjęcie” obok „Warstw” (gwiazdozbiory wtedy pod nimi na całą szerokość;
+   gęste układanie wstawia „Warstwy” w wiersz listy zdjęcia), w stanie zdjęcia widok kamery obok „Zdjęcia”
+   i lista grup na całą szerokość. */
 @media (max-width: 650px) {
-  .obs-window.space-window > .space-toolbar { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .obs-window.space-window > .space-toolbar { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-flow: row dense; gap: 8px; }
   .space-toolbar > .obs-tabs { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   .space-toolbar .toggle-chip { justify-content: center; text-align: center; }
-  .space-toolbar > :is(.space-crumb, .space-toolbar-slot) { grid-column: 1 / -1; }
   .space-toolbar > .obs-spacer { display: none; }
   .space-toolbar > .layers-menu { grid-column: 2; margin-left: 0; }
   .space-toolbar > .layers-menu > .button { width: 100%; justify-content: center; }
-  .space-toolbar > .space-filters { grid-column: 1; flex-wrap: nowrap; min-width: 0; }
+  .space-toolbar > .space-filters { grid-column: 1; flex-wrap: nowrap; min-width: 0; gap: 8px; }
   .space-toolbar > .space-filters .constellation-select { flex: 1; min-width: 0; }
-  .space-toolbar-slot { display: grid; gap: 8px; }
-  .space-toolbar-slot > select { width: 100%; }
-  .space-toolbar-slot > .obs-tabs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
-  .space-toolbar-slot .toggle-chip { padding: 0 4px; }
-  .photo-controls .photo-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: stretch; gap: 6px; }
-  .photo-controls .photo-actions .button.small { width: 100%; height: auto; padding: 4px 8px; white-space: normal; text-align: center; line-height: 1.25; }
+  .space-toolbar > .photo-menu { grid-column: 1; }
+  .space-toolbar > .photo-menu > .button { width: 100%; justify-content: center; }
+  .space-toolbar:has(> .photo-menu) > .space-filters { grid-column: 1 / -1; }
+  /* Widok kamery obok „Zdjęcia”, grupa obiektów pod nimi na całą szerokość. */
+  .space-toolbar-slot { display: contents; }
+  .space-toolbar-slot > .custom-select:last-child { grid-column: 1 / -1; }
 }
 @media (max-width: 380px) {
   .space-toolbar > .obs-tabs .toggle-chip { padding: 4px 8px; line-height: 1.25; }
-  .space-toolbar-slot > .obs-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }

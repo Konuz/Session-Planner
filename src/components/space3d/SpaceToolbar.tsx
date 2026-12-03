@@ -1,4 +1,4 @@
-// Pasek narzędzi okna „Pozycja 3D”: przełącznik skal, wybór gwiazdozbioru 3D i warstwy.
+// Pasek narzędzi okna „Pozycja 3D”: przełącznik skal, lista zdjęcia, wybór gwiazdozbioru 3D i warstwy.
 import { Camera } from 'lucide-react'
 import { useMemo, type ReactNode } from 'react'
 import { TYPE_INFO, type ObjectType } from '../../lib/catalog'
@@ -16,12 +16,14 @@ interface Props {
   /** Wybór skali z paska (w stanie zdjęcia „Droga Mleczna” wraca nurkowaniem). */
   onScale(scale: SpaceScale): void
   onConstellationView?(abbr: string): void
-  /** Ścieżka „Droga Mleczna › nazwa zdjęcia” w stanie zdjęcia; wtedy pasek nie pokazuje filtrów sceny. */
-  crumb?: string
+  /** Stan zdjęcia: pasek bez filtrów sceny i warstw. */
+  photoState?: boolean
+  /** Lista zdjęcia zaraz za skalami. */
+  photoMenu?: ReactNode
   children?: ReactNode
 }
 
-export function SpaceToolbar({ settings, onScale, onConstellationView, crumb, children }: Props) {
+export function SpaceToolbar({ settings, onScale, onConstellationView, photoState, photoMenu, children }: Props) {
   const { scale, showConstellations, constellations } = settings
   const { catalog } = useCatalog()
   const withDistance = useMemo(() => (catalog ? catalog.filter((c) => c.distLy !== null) : []), [catalog])
@@ -37,8 +39,8 @@ export function SpaceToolbar({ settings, onScale, onConstellationView, crumb, ch
       <div className="obs-tabs" role="tablist" aria-label="Skala widoku 3D">
         {SCALES.map((s) => <button key={s.id} type="button" role="tab" aria-selected={scale === s.id} className={`toggle-chip${scale === s.id ? ' on' : ''}`} onClick={() => onScale(s.id)}>{s.label}</button>)}
       </div>
-      {crumb && <span className="space-crumb figures" title={crumb}>{scale === 'galaxy' ? 'Droga Mleczna' : 'Wszechświat lokalny'} › {crumb}</span>}
-      {!crumb && scale === 'galaxy' && showConstellations && <div className="space-filters">
+      {photoMenu}
+      {!photoState && scale === 'galaxy' && showConstellations && <div className="space-filters">
         <ConstellationPicker value={settings.constellationChoice} onChange={settings.setConstellationChoice}
           options={(constellations?.constellations ?? []).map((c) => ({ value: c.abbr, label: CONSTELLATION_PL[c.abbr] ?? c.abbr })).sort((a, b) => a.label.localeCompare(b.label, 'pl'))} />
         <button type="button" className="toggle-chip" aria-label="Pokaż gwiazdozbiór z Ziemi"
@@ -48,7 +50,7 @@ export function SpaceToolbar({ settings, onScale, onConstellationView, crumb, ch
       </div>}
       {children}
       <span className="obs-spacer" />
-      {!crumb && <LayersMenu threeD settings={settings} typeCounts={typeCounts} />}
+      {!photoState && <LayersMenu threeD settings={settings} typeCounts={typeCounts} />}
     </div>
   )
 }

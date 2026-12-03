@@ -46,6 +46,7 @@ export const useStore = create<State>()(
       catalogPlanMode: null,
       centerMode: 'dome',
       space3DOpen: false,
+      space3DUnfolded: false,
       location: HOME,
       savedLocations: [HOME],
       weatherProvider: DEFAULT_WEATHER_PROVIDER,
@@ -107,6 +108,7 @@ export const useStore = create<State>()(
       setTab: (tab, catalogPlanMode) => set({ tab, catalogPlanMode: tab === 'catalog' ? catalogPlanMode ?? null : null }),
       setCenterMode: (centerMode) => set({ centerMode }),
       setSpace3DOpen: (space3DOpen) => set({ space3DOpen }),
+      setSpace3DUnfolded: (space3DUnfolded) => set({ space3DUnfolded }),
       setLocation: (location) => set({ location, nightDate: nightDateOf(Date.now(), location.timeZone), timeMs: null }),
       saveLocation: (loc) => set((s) => {
         const key = `${loc.name}:${loc.latDeg.toFixed(4)}:${loc.lonDeg.toFixed(4)}`
