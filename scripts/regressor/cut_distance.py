@@ -7,7 +7,7 @@ Stały proces dla serwera (server/regressor.ts): ten sam wrapper z jedynym argum
 
 status: ok (wartość), abstain (model odmówił; wynik trwały) albo error (awaria usługi lub programu; do ponowienia).
 """
-import argparse, contextlib, json, math, os, sys
+import argparse, contextlib, json, math, os, re, sys
 from io import StringIO
 
 ROOT = os.environ.get("REGRESSOR_DIR") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "astro-regressor-main")
@@ -125,6 +125,8 @@ def fetch_cf4(ra, dec, cone):
             response = requests.get(mirror, params={"-source": "J/ApJ/944/94/table2", "-c": f"{ra} {dec}", "-c.rd": f"{cone}",
                                                     "-out": "PGC,RAJ2000,DEJ2000,Vcmb,DM,e_DM", "-out.max": "50"}, timeout=8)
             response.raise_for_status()
+            if response.text.lstrip().startswith("<"):
+                raise ValueError("Niepełna odpowiedź VizieR")
             lines = [line for line in response.text.splitlines() if line.strip() and not line.startswith("#")]
             if len(lines) < 4:
                 # Pusty stożek: VizieR podaje opis tabeli bez wierszy. Krótka odpowiedź bez opisu to awaria lustra; jako
@@ -170,6 +172,175 @@ def angular_sep_deg(ra1, dec1, ra2, dec2):
     dd = (dec2 - dec1) * r
     s = np.sin(dd / 2.0) ** 2 + math.cos(dec1 * r) * np.cos(dec2 * r) * np.sin(da / 2.0) ** 2
     return 2.0 * np.arcsin(np.minimum(1.0, np.sqrt(np.maximum(0.0, s)))) / r
+
+
+_CATALOG_CACHE = None
+_CLUSTER_PREFIXES = (
+    "Collinder|Trumpler|Berkeley|Stock|King|Dolidze|Czernik|Ruprecht|Haffner|Pismis|Basel|Bochum|"
+    "Hogg|Lynga|Tombaugh|Waterloo|Westerlund|Roslund|Alessi|Ferrero|Harvard|Loden|Terzan"
+)
+
+
+def _simbad_ident(designation):
+    text = designation.strip()
+    if re.match(r"^C \d", text):
+        return None
+    for pat, rep in (
+        (r"^Sh2-(\d+)$", r"SH 2-\1"),
+        (r"^B (\d+)$", r"Barnard \1"),
+        (r"^vdB (\d+)$", r"VDB \1"),
+        (r"^Mel (\d+)$", r"Cl Melotte \1"),
+        (r"^Abell (\d+)$", r"PN A66 \1"),
+        (rf"^({_CLUSTER_PREFIXES}) (\d+)$", r"Cl \1 \2"),
+        (r"^vdBH (\d+)$", r"Cl VDBH \1"),
+        (r"^Palomar (\d+)$", r"Cl Pal \1"),
+    ):
+        if re.match(pat, text):
+            return re.sub(pat, rep, text)
+    return text
+
+
+def _local_catalog():
+    global _CATALOG_CACHE
+    if _CATALOG_CACHE is not None:
+        return _CATALOG_CACHE
+    from catalogs import LARGE_NEARBY_GALAXIES, clean_host_name
+
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "public", "data", "catalog.json")
+    galaxies, objects = [], []
+    host_centers = {"LMC": (80.8942, -69.7561), "SMC": (13.1583, -72.8003)}
+    try:
+        with open(path, encoding="utf-8") as handle:
+            data = json.load(handle)
+        aliases = set(data.get("photoAliases", {}))
+        for row in data.get("rows", []):
+            cid = row[0]
+            if cid in aliases:
+                continue
+            otype, ra_v, dec_v = row[4], float(row[5]), float(row[6])
+            if otype == "G":
+                maj = float(row[7] or 0.0)
+                dist_ly = float(row[13] or 0.0)
+                if maj > 0.0 and (dist_ly == 0.0 or dist_ly > 25_000.0 * 3.26156):
+                    name = clean_host_name(cid)
+                    h_ra, h_dec = host_centers.get(name, (ra_v, dec_v))
+                    galaxies.append((name, h_ra, h_dec, maj, float(row[8] or maj), None if row[9] < 0 else float(row[9])))
+            elif otype not in ("GG",):
+                al_list = row[1].split("|") if row[1] else []
+                objects.append((cid, al_list, ra_v, dec_v))
+    except FileNotFoundError:
+        galaxies = list(LARGE_NEARBY_GALAXIES)
+    _CATALOG_CACHE = (galaxies, objects)
+    return _CATALOG_CACHE
+
+
+def find_extragalactic_host(ra, dec, r_on):
+    from catalogs import clean_host_name, galaxy_ellipse_norm_r, query_simbad_extragalactic_host
+
+    galaxies, objects = _local_catalog()
+    near_galaxies = []
+    for g_name, g_ra, g_dec, g_maj, g_min, g_pa in galaxies:
+        if abs(dec - g_dec) > (g_maj / 120.0) * 1.6:
+            continue
+        u_val = galaxy_ellipse_norm_r(ra, dec, g_ra, g_dec, g_maj, g_min, g_pa)
+        if u_val <= 1.5:
+            near_galaxies.append((u_val, g_name, g_ra, g_dec, g_maj))
+    if not near_galaxies:
+        return None
+    inside = [item for item in near_galaxies if item[0] <= 1.0]
+    inside.sort(key=lambda item: (-item[4], item[0]))
+
+    candidate_ids = []
+    for cid, al_list, obj_ra, obj_dec in objects:
+        if abs(dec - obj_dec) <= 0.03 and float(angular_sep_deg(ra, dec, obj_ra, obj_dec)) <= 0.025:
+            for raw_id in (cid, *al_list):
+                sid = _simbad_ident(raw_id)
+                if sid and sid not in candidate_ids:
+                    candidate_ids.append(sid)
+                    if len(candidate_ids) >= 12:
+                        break
+        if len(candidate_ids) >= 12:
+            break
+
+    simbad = query_simbad_extragalactic_host(ra, dec, r_on, candidate_ids=candidate_ids, check_simbad_ellipses=False)
+    if simbad["status"] == "foreground_mw":
+        return None
+    if simbad["status"] == "host":
+        h_name = clean_host_name(simbad["host_name"])
+        matched = next(
+            (item for item in near_galaxies if item[1] == h_name or float(angular_sep_deg(simbad["host_ra"], simbad["host_dec"], item[2], item[3])) <= 0.15),
+            None,
+        )
+        if matched is not None:
+            simbad["host_maj_arcmin"] = matched[4]
+            if h_name in ("LMC", "SMC"):
+                simbad["host_ra"], simbad["host_dec"] = matched[2], matched[3]
+        return simbad
+    if inside:
+        _, enc_name, enc_ra, enc_dec, enc_maj = inside[0]
+        return {"status": "host", "host_name": enc_name, "host_ra": enc_ra, "host_dec": enc_dec,
+                "host_maj_arcmin": enc_maj, "confirmed": False, "match_kind": "ellipse"}
+    return None
+
+
+def resolve_host_distance(host, cone):
+    import numpy as np
+    import pandas as pd
+    from estimators import helio_to_cmb_z
+
+    host_name = host["host_name"]
+    host_ra, host_dec = float(host["host_ra"]), float(host["host_dec"])
+    host_maj = float(host.get("host_maj_arcmin") or 6.0)
+    host_cone = min(max(host_maj / 120.0, 0.15), 0.45)
+    match_deg = max(1.0 / 60.0, min(host_maj / 240.0, 0.08))
+    base = {"cone_deg": round(cone, 3), "stars": 0}
+
+    cf4 = fetch_cf4(host_ra, host_dec, host_cone)
+    if len(cf4) > 0 and {"ra", "dec", "dm_cf4"}.issubset(cf4.columns):
+        rows = cf4.assign(
+            ra=pd.to_numeric(cf4["ra"], errors="coerce"),
+            dec=pd.to_numeric(cf4["dec"], errors="coerce"),
+            dm_cf4=pd.to_numeric(cf4["dm_cf4"], errors="coerce"),
+            e_dm=pd.to_numeric(cf4["e_dm"], errors="coerce") if "e_dm" in cf4 else np.nan,
+        ).dropna(subset=["ra", "dec", "dm_cf4"])
+        if len(rows) > 0:
+            sep = angular_sep_deg(host_ra, host_dec, rows["ra"].to_numpy(dtype=float), rows["dec"].to_numpy(dtype=float))
+            matched = rows[sep <= match_deg]
+            if len(matched) > 0:
+                best = matched.iloc[int(np.argmin(sep[sep <= match_deg]))]
+                dm = float(best["dm_cf4"])
+                d_pc = (10.0 ** ((dm - 25.0) / 5.0)) * 1e6
+                e_dm = float(best["e_dm"]) if pd.notna(best["e_dm"]) and float(best["e_dm"]) >= 0 else None
+                lo_pc = (10.0 ** ((dm - e_dm - 25.0) / 5.0)) * 1e6 if e_dm is not None else None
+                hi_pc = (10.0 ** ((dm + e_dm - 25.0) / 5.0)) * 1e6 if e_dm is not None else None
+                if (lo_pc is None and hi_pc is None) or (lo_pc is not None and hi_pc is not None and 0.0 < lo_pc <= d_pc <= hi_pc):
+                    return {**base, "regressor_method": f"Extragalactic Host Galaxy {host_name}: Cosmicflows-4 (DM={dm:.3f})",
+                            "status": "ok", "kind": "host", "host": host_name,
+                            "distance_pc": clean_num(d_pc), "lo_pc": clean_num(lo_pc), "hi_pc": clean_num(hi_pc)}
+
+    sdss = fetch_sdss_spectra(host_ra, host_dec, min(host_cone, 0.05))
+    if len(sdss) > 0 and {"ra", "dec", "z", "zErr"}.issubset(sdss.columns):
+        rows = sdss.assign(
+            ra=pd.to_numeric(sdss["ra"], errors="coerce"),
+            dec=pd.to_numeric(sdss["dec"], errors="coerce"),
+            z=pd.to_numeric(sdss["z"], errors="coerce"),
+            zErr=pd.to_numeric(sdss["zErr"], errors="coerce"),
+        ).dropna(subset=["ra", "dec", "z", "zErr"])
+        if len(rows) > 0:
+            sep = angular_sep_deg(host_ra, host_dec, rows["ra"].to_numpy(dtype=float), rows["dec"].to_numpy(dtype=float))
+            mask = (sep <= match_deg) & (rows["z"] > 0.0005) & (rows["zErr"] >= 0)
+            valid = rows[mask]
+            if len(valid) > 0:
+                valid = valid.assign(sep=sep[mask]).sort_values("sep")
+                for _, row in valid.iterrows():
+                    z_helio = float(row["z"])
+                    if helio_to_cmb_z(z_helio, host_ra, host_dec) * 299792.458 >= 3000.0:
+                        return {**base, "regressor_method": f"Extragalactic Host Galaxy {host_name}: SDSS DR17 Redshift (z_helio={z_helio:.5f})",
+                                "status": "ok", "kind": "host", "host": host_name, "z_helio": z_helio,
+                                "host_ra": round(host_ra, 5), "host_dec": round(host_dec, 5)}
+
+    return {**base, "regressor_method": f"ABSTAIN (EXTRAGALACTIC_HOST: {host_name})",
+            "status": "abstain", "reason": "EXTRAGALACTIC_HOST", "host": host_name}
 
 
 def group_extragalactic_fallback(tables, ra, dec, r_on):
@@ -233,7 +404,7 @@ def group_extragalactic_fallback(tables, ra, dec, r_on):
 
 
 def run(ra, dec, radius, app_type):
-    from estimators import synthesize_target_distance
+    from estimators import has_foreground_cluster_in_target, synthesize_target_distance
 
     galaxy = app_type in ("G", "GG")
     r_on = min(max(radius, 0.015), 0.45)
@@ -241,6 +412,7 @@ def run(ra, dec, radius, app_type):
     name = f"POS {ra:.5f} {dec:+.5f}"
     meta = {"ra": ra, "dec": dec, "object_type": OTYPES[app_type], "canonical_name": name, "input_name": name, "is_extended": not galaxy,
             "radius_deg": r_on, "opacity_class": None, "v_lsr_kms": None, "ppv_components": 1}
+    host = None
     if galaxy:
         import pandas as pd
 
@@ -249,7 +421,12 @@ def run(ra, dec, radius, app_type):
             return {"status": "error", "message": "; ".join(failed)}
         df = pd.DataFrame()
     else:
-        df, tables = fetch_stellar_cone(ra, dec, cone), {}
+        import pandas as pd
+
+        host = find_extragalactic_host(ra, dec, r_on)
+        if host is not None and (host.get("confirmed") or app_type not in ("OC", "GC")):
+            return resolve_host_distance(host, cone)
+        df, tables = fetch_stellar_cone(ra, dec, cone), {"extragalactic_host": pd.DataFrame()}
         if app_type == "GC" and len(df) > 0 and "parallax" in df.columns:
             df = df[df["parallax"] < 0.8]
     point_radius_arcsec = min(max(r_on * 3600.0, 90.0), 900.0) if app_type == "GG" else 15.0
@@ -257,6 +434,13 @@ def run(ra, dec, radius, app_type):
     mode, method = primary.get("mode"), str(primary.get("method", ""))
     d, lo, hi = clean_num(primary.get("distance_pc")), clean_num(primary.get("lo_pc")), clean_num(primary.get("hi_pc"))
     base = {"cone_deg": round(cone, 3), "stars": int(len(df)), "regressor_method": method}
+    if host is not None:
+        n_mem = int((members["membership_probability"] >= 0.5).sum()) if "membership_probability" in members else len(members)
+        svt = clean_num(primary.get("sigma_vt_kms"))
+        gc_ok = app_type != "GC" or (d is not None and d >= 1800.0 and n_mem >= 20 and svt is not None and svt <= 45.0 and lo is not None and hi is not None and (hi - lo) / (2.0 * d) <= 0.25)
+        bounds_ok = (lo is None and hi is None) or (lo is not None and hi is not None and d is not None and 0.0 < lo <= d <= hi)
+        if not (mode == "region_kde" and not method.startswith("Gaia DR3 Fallback Median") and bounds_ok and gc_ok and has_foreground_cluster_in_target(members, ra, dec, r_on, cone)):
+            return resolve_host_distance(host, cone)
     if app_type == "GG" and (mode == "abstain" or (tables.get("cosmicflows4") is not None and len(tables["cosmicflows4"]) > 1)):
         gg = group_extragalactic_fallback(tables, ra, dec, r_on)
         if gg is not None:
@@ -270,9 +454,13 @@ def run(ra, dec, radius, app_type):
         svt = clean_num(primary.get("sigma_vt_kms"))
         if app_type == "GC" and (d < 1800.0 or n < 20 or svt is None or svt > 45.0 or lo is None or hi is None or (hi - lo) / (2.0 * d) > 0.25):
             return {**base, "status": "abstain", "reason": "GC_BEYOND_GAIA_CONE"}
+        if (lo is not None or hi is not None) and (lo is None or hi is None or not (0.0 < lo <= d <= hi)):
+            return {**base, "status": "abstain", "reason": "INCONSISTENT_INTERVAL"}
         return {**base, "status": "ok", "kind": "group", "members": n, "distance_pc": d, "lo_pc": lo, "hi_pc": hi, "sigma_vt_kms": svt}
     if mode == "extragalactic":
         if finite(primary.get("dm_cf4")):
+            if (lo is not None or hi is not None) and (lo is None or hi is None or not (0.0 < lo <= d <= hi)):
+                return {**base, "status": "abstain", "reason": "INCONSISTENT_INTERVAL"}
             return {**base, "status": "ok", "kind": "cf4", "distance_pc": d, "lo_pc": lo, "hi_pc": hi}
         # z heliocentryczne z widma SDSS; odległość liczy aplikacja tak jak dla katalogu (CMB, H0 = 70, σ 300 km/s).
         import re

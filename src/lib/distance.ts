@@ -235,8 +235,9 @@ export function refreshCutDistances<P extends { cuts: PhotoCut[]; stars: { stars
 export type RegressorResult =
   | { status: 'ok'; kind: 'group'; members: number; distance_pc: number; lo_pc: number | null; hi_pc: number | null; cone_deg: number; sigma_vt_kms?: number | null }
   | { status: 'ok'; kind: 'cf4'; distance_pc: number; lo_pc: number | null; hi_pc: number | null; members?: number }
+  | { status: 'ok'; kind: 'host'; host: string; distance_pc?: number; lo_pc?: number | null; hi_pc?: number | null; z_helio?: number; host_ra?: number; host_dec?: number }
   | { status: 'ok'; kind: 'sdss_z'; z_helio: number }
-  | { status: 'abstain'; reason: string }
+  | { status: 'abstain'; reason: string; host?: string }
   | { status: 'error'; message: string }
 
 /** Typy, dla których regresor ma sens (populacja gwiazd w stożku albo z i CF4 galaktyki). */
@@ -294,21 +295,33 @@ const regressorFields = (distLy: number, uncertaintyLy: number | null, scope: Di
 export function regressorDistance(result: RegressorResult, raDeg: number, decDeg: number): CutDistance | null {
   if (result.status !== 'ok') return null
   let d: CutDistance
-  if (result.kind === 'sdss_z') {
-    const z = redshiftDistance(result.z_helio, raDeg, decDeg)
+  if (result.kind === 'sdss_z' || (result.kind === 'host' && result.distance_pc === undefined && result.z_helio !== undefined)) {
+    const zHelio = result.z_helio!
+    const z = redshiftDistance(zHelio, result.kind === 'host' ? (result.host_ra ?? raDeg) : raDeg, result.kind === 'host' ? (result.host_dec ?? decDeg) : decDeg)
     if (!z) return null
-    d = regressorFields(z.distLy, z.uncertaintyLy, 'redshift', `z = ${result.z_helio.toFixed(5).replace('.', ',')} z widma SDSS, cz_CMB = ${Math.round(z.czCmb)} km/s, H₀ = 70`)
+    const method = result.kind === 'host'
+      ? `galaktyka macierzysta ${result.host} — z = ${zHelio.toFixed(5).replace('.', ',')} z widma SDSS, cz_CMB = ${Math.round(z.czCmb)} km/s, H₀ = 70`
+      : `z = ${zHelio.toFixed(5).replace('.', ',')} z widma SDSS, cz_CMB = ${Math.round(z.czCmb)} km/s, H₀ = 70`
+    d = regressorFields(z.distLy, z.uncertaintyLy, 'redshift', method)
   } else {
-    if (!Number.isFinite(result.distance_pc) || result.distance_pc <= 0) return null
+    if (typeof result.distance_pc !== 'number' || !Number.isFinite(result.distance_pc) || result.distance_pc <= 0) return null
     if (result.kind === 'group' && result.members < 5) return null
-    const hasBounds = result.lo_pc !== null && result.hi_pc !== null && Number.isFinite(result.lo_pc) && Number.isFinite(result.hi_pc) && result.hi_pc >= result.lo_pc
+    const hasAnyBound = (result.lo_pc !== null && result.lo_pc !== undefined) || (result.hi_pc !== null && result.hi_pc !== undefined)
+    const hasBounds = typeof result.lo_pc === 'number' && typeof result.hi_pc === 'number'
+      && Number.isFinite(result.lo_pc) && Number.isFinite(result.hi_pc) && result.lo_pc > 0
+      && result.lo_pc <= result.distance_pc && result.distance_pc <= result.hi_pc
+    if (hasAnyBound && !hasBounds) return null
     const sigma = hasBounds ? (result.hi_pc! - result.lo_pc!) / 2 * LY_PER_PC : null
-    const cf4Method = (result.members ?? 1) > 1
-      ? `moduł odległości grupy Cosmicflows-4 (${result.members} galaktyk)`
-      : 'moduł odległości Cosmicflows-4 (dopasowanie ≤ 15″)'
-    d = result.kind === 'group'
-      ? regressorFields(result.distance_pc * LY_PER_PC, sigma, 'population', `grupa ${result.members} gwiazd Gaia DR3 (HDBSCAN 5D + MLE paralaks${result.sigma_vt_kms ? `, σv ${result.sigma_vt_kms.toFixed(1).replace('.', ',')} km/s` : ''}), stożek ${result.cone_deg.toFixed(2).replace('.', ',')}°`)
-      : regressorFields(result.distance_pc * LY_PER_PC, sigma, (result.members ?? 1) > 1 ? 'population' : 'object', cf4Method)
+    if (result.kind === 'group') {
+      d = regressorFields(result.distance_pc * LY_PER_PC, sigma, 'population', `grupa ${result.members} gwiazd Gaia DR3 (HDBSCAN 5D + MLE paralaks${result.sigma_vt_kms ? `, σv ${result.sigma_vt_kms.toFixed(1).replace('.', ',')} km/s` : ''}), stożek ${result.cone_deg.toFixed(2).replace('.', ',')}°`)
+    } else if (result.kind === 'host') {
+      d = regressorFields(result.distance_pc * LY_PER_PC, sigma, 'population', `galaktyka macierzysta ${result.host} — moduł odległości Cosmicflows-4`)
+    } else {
+      const cf4Method = (result.members ?? 1) > 1
+        ? `moduł odległości grupy Cosmicflows-4 (${result.members} galaktyk)`
+        : 'moduł odległości Cosmicflows-4 (dopasowanie ≤ 15″)'
+      d = regressorFields(result.distance_pc * LY_PER_PC, sigma, (result.members ?? 1) > 1 ? 'population' : 'object', cf4Method)
+    }
   }
   return hasDistance(d) ? d : null
 }

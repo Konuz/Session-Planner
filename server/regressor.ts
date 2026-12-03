@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url'
 import { REGRESSOR_TYPES, type RegressorResult } from '../src/lib/distance.ts'
 
 /** Wersja wrappera i poprawek regresora: zmiana unieważnia zapamiętane wyniki. */
-export const REGRESSOR_VERSION = 3
+export const REGRESSOR_VERSION = 4
 const ROOT = fileURLToPath(new URL('..', import.meta.url))
 /** Galaktyki: SDSS i CF4 równolegle, CF4 z trzema lustrami VizieR (każde zapytanie ma własny limit). */
 const RUN_MS = 2 * 60_000

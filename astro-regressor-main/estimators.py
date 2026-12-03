@@ -9,12 +9,14 @@ from astropy.cosmology import Planck18 as cosmo
 from catalogs import (
     DARK_CLOUD_OTYPES,
     EXTENDED_OTYPES,
+    LARGE_NEARBY_GALAXIES,
     OPACITY_AV,
     PARAM_GROUPS,
     compute_nicer_extinction,
     feature_covariance,
     fetch_all_catalogs,
     gaia_zeropoint_mas,
+    galaxy_ellipse_norm_r,
     is_extended_target,
     load_multicatalog_dataset,
     lookup_literature_distance,
@@ -37,7 +39,7 @@ from scipy.stats import gaussian_kde
 from sklearn.cluster import HDBSCAN, KMeans
 from sklearn.decomposition import PCA
 
-__all__ = ["GALAXY_OTYPES", "MAX_GROUP_VT_KMS", "evaluate_knn_abstention", "fetch_all_catalogs", "fit_extinction_breakpoint", "fmt_val", "gaia_zeropoint_mas", "gaussian_kl_bits", "helio_to_cmb_z", "is_extended_target", "kde_peaks", "load_multicatalog_dataset", "lookup_literature_distance", "predict_knn_subspace", "predict_xd_gmm", "prepare_regression_state", "resolve_name", "run_progressive_ablation", "synthesize_region_distance", "synthesize_target_distance", "upmask_membership", "upmask_spatial_stat", "xd_posterior"]
+__all__ = ["GALAXY_OTYPES", "MAX_GROUP_VT_KMS", "evaluate_knn_abstention", "fetch_all_catalogs", "fit_extinction_breakpoint", "fmt_val", "gaia_zeropoint_mas", "gaussian_kl_bits", "has_foreground_cluster_in_target", "helio_to_cmb_z", "is_extended_target", "kde_peaks", "load_multicatalog_dataset", "lookup_literature_distance", "predict_knn_subspace", "predict_xd_gmm", "prepare_regression_state", "resolve_name", "run_progressive_ablation", "synthesize_region_distance", "synthesize_target_distance", "upmask_membership", "upmask_spatial_stat", "xd_posterior"]
 MAX_GROUP_VT_KMS = 5.0
 GALAXY_OTYPES = {"G", "Galaxy", "GiG", "GiP", "GiC", "BiC", "IG", "PaG", "SBG", "SyG", "Sy1", "Sy2", "Seyfert", "Seyfert1", "Seyfert2", "AGN", "LIN", "LINER", "QSO", "EmG", "EmissionG", "H2G", "LSB", "LSB_G", "bCG", "rG", "GinPair", "GinGroup", "GinCl", "PartofG", "BClG", "BlueCompG", "StarburstG", "RadioG", "HIIG", "GroupG", "GrG", "CGG", "ClG", "PairG", "IGroupG", "G?", "AG?"}
 
@@ -204,6 +206,7 @@ def _synthesize_region_distance(df: pd.DataFrame, cone_deg: float, use_5d: bool 
         return _abstain(reason, f"ABSTAIN ({cluster_mode.upper()}: {reason})"), members
     mem_d = members["r_med_photogeo"].to_numpy(dtype=float)
     distance = float(np.median(mem_d))
+    lo_pc, hi_pc = float(np.percentile(mem_d, 16)), float(np.percentile(mem_d, 84))
     if use_hier_plx:
         plx, errors = members[plx_col].to_numpy(dtype=float), members["parallax_error"].to_numpy(dtype=float)
         if (valid := np.isfinite(plx) & np.isfinite(errors) & (errors > 0)).sum() < 3:
@@ -212,7 +215,18 @@ def _synthesize_region_distance(df: pd.DataFrame, cone_deg: float, use_5d: bool 
         result = minimize(lambda p: 0.5 * np.sum(np.log(2 * np.pi * (v := errors ** 2 + np.exp(2 * p[1]))) + (plx - 1000 / p[0]) ** 2 / v), [distance, np.log(0.05)], method="L-BFGS-B", bounds=[(10, 10000), (-12, 5)])
         if not result.success:
             raise ValueError(f"Parallax fit failed: {result.message}")
-        distance = float(result.x[0])
+        distance, sig_int = float(result.x[0]), float(np.exp(result.x[1]))
+        plx_0 = 1000.0 / distance
+        w = 1.0 / (errors ** 2 + sig_int ** 2)
+        s2 = max(1.0, float(np.sum(w * (plx - plx_0) ** 2)) / max(1, len(plx) - 1))
+        sig_sys = float(np.hypot(0.015, 0.01 * plx_0))
+        sig_plx = float(np.sqrt(s2 / float(np.sum(w)) + sig_int ** 2 + sig_sys ** 2))
+        if not np.isfinite(sig_plx) or plx_0 - sig_plx <= 0.05:
+            return _abstain("INCONSISTENT_INTERVAL", "ABSTAIN (INCONSISTENT_INTERVAL: unconstrained parallax MLE)"), members
+        lo_pc = float(1000.0 / (plx_0 + sig_plx))
+        hi_pc = float(1000.0 / (plx_0 - sig_plx))
+    if not (np.isfinite(lo_pc) and np.isfinite(hi_pc) and 0.0 < lo_pc <= distance <= hi_pc):
+        return _abstain("INCONSISTENT_INTERVAL"), members
     sigma_vt = None
     if max_vt_kms is not None:
         mad = lambda x: 1.4826 * float(np.median(np.abs(x - np.median(x))))
@@ -220,7 +234,49 @@ def _synthesize_region_distance(df: pd.DataFrame, cone_deg: float, use_5d: bool 
         if not np.isfinite(sigma_vt) or sigma_vt > max_vt_kms:
             return _abstain("FIELD_POPULATION_KINEMATICS", f"ABSTAIN (FIELD_POPULATION_KINEMATICS: sigma_vt={sigma_vt:.1f} km/s)", sigma_vt_kms=sigma_vt), members
     n_corr = int(members["zp_applied"].sum()) if use_zp_corr and "zp_applied" in members else 0
-    return {"mode": "region_kde", "method": f"{cluster_mode.upper() if use_5d else 'KDE'} + {'Parallax MLE' if use_hier_plx else 'Median'} ({len(members)}/{len(sub)} members; ZP applied {n_corr}/{len(members)})", "distance_pc": distance, "lo_pc": float(np.percentile(mem_d, 16)), "hi_pc": float(np.percentile(mem_d, 84)), **({"sigma_vt_kms": sigma_vt} if sigma_vt is not None else {})}, members
+    return {"mode": "region_kde", "method": f"{cluster_mode.upper() if use_5d else 'KDE'} + {'Parallax MLE' if use_hier_plx else 'Median'} ({len(members)}/{len(sub)} members; ZP applied {n_corr}/{len(members)})", "distance_pc": distance, "lo_pc": lo_pc, "hi_pc": hi_pc, **({"sigma_vt_kms": sigma_vt} if sigma_vt is not None else {})}, members
+
+def has_foreground_cluster_in_target(members: pd.DataFrame, ra_deg: float, dec_deg: float, r_on_deg: float | None, cone_deg: float) -> bool:
+    """Require spatial concentration inside r_on and tight proper motion to override a galaxy ellipse."""
+    r_inner = min(max(float(r_on_deg or 0.03), 0.02), 0.6 * cone_deg)
+    if len(members) < 8 or r_inner >= 0.75 * cone_deg or not {"ra", "dec", "pmra", "pmdec"}.issubset(members.columns):
+        return False
+    sep_deg = SkyCoord(members["ra"].to_numpy(dtype=float) * u.deg, members["dec"].to_numpy(dtype=float) * u.deg).separation(SkyCoord(ra_deg * u.deg, dec_deg * u.deg)).deg
+    n_in, n_out = int((sep_deg <= r_inner).sum()), int((sep_deg > r_inner).sum())
+    dens_in = n_in / (r_inner ** 2)
+    dens_out = max(n_out, 0.5) / max(cone_deg ** 2 - r_inner ** 2, 1e-6)
+    pm_disp = float(np.hypot(np.std(members["pmra"].to_numpy(dtype=float)), np.std(members["pmdec"].to_numpy(dtype=float))))
+    return bool(n_in >= 8 and (dens_in / dens_out) >= 5.0 and pm_disp <= 1.5)
+
+def _synthesize_galaxy_distance(ra: float, dec: float, sdss_spec: pd.DataFrame, cf4: pd.DataFrame, point_radius_arcsec: float, use_cmb_z: bool = True, min_cz_cmb_kms: float = 0.0) -> dict | None:
+    target_sc = SkyCoord(ra * u.deg, dec * u.deg)
+    if len(sdss_spec) and {"ra", "dec", "z", "zErr"}.issubset(sdss_spec.columns):
+        sdss_spec = sdss_spec[np.isfinite(sdss_spec[["ra", "dec", "z", "zErr"]]).all(axis=1)].copy()
+        sdss_spec = sdss_spec.assign(separation=SkyCoord(sdss_spec["ra"].to_numpy() * u.deg, sdss_spec["dec"].to_numpy() * u.deg).separation(target_sc).arcsec).sort_values("separation")
+        sdss_spec = sdss_spec[(sdss_spec["separation"] <= point_radius_arcsec) & (sdss_spec["zErr"] >= 0)]
+    else:
+        sdss_spec = pd.DataFrame()
+    primary, cf4_hit = None, None
+    if len(cf4) and {"ra", "dec", "dm_cf4"}.issubset(cf4.columns):
+        cf4 = cf4.assign(**{c: pd.to_numeric(cf4[c], errors="coerce") for c in ("ra", "dec", "dm_cf4", "e_dm") if c in cf4})
+        cf4 = cf4[np.isfinite(cf4[["ra", "dec", "dm_cf4"]].to_numpy(dtype=float)).all(axis=1)].copy()
+        if len(cf4):
+            cf4 = cf4.assign(separation=SkyCoord(cf4["ra"].to_numpy() * u.deg, cf4["dec"].to_numpy() * u.deg).separation(target_sc).arcsec).sort_values("separation")
+            matched = cf4[cf4["separation"] <= point_radius_arcsec]
+            if len(matched) >= 1:
+                cf4_hit = {**(r := matched.iloc[0].to_dict()), "d_cf4_mpc": float(10 ** ((r["dm_cf4"] - 25) / 5))}
+    if len(sdss_spec) > 0 and len(valid_z := sdss_spec[sdss_spec["z"] > 0.0005]) > 0:
+        z_helio, z_err, z_cmb = float(valid_z.iloc[0]["z"]), float(valid_z.iloc[0]["zErr"]), helio_to_cmb_z(float(valid_z.iloc[0]["z"]), ra, dec)
+        if min_cz_cmb_kms <= 0.0 or z_cmb * 299792.458 >= min_cz_cmb_kms:
+            z_eff = max(1e-4, z_cmb if (use_cmb_z and z_helio < 0.05) else z_helio)
+            d_comov, d_lum, d_ang = [float(fn(z_eff).to_value(u.Mpc)) for fn in (cosmo.comoving_distance, cosmo.luminosity_distance, cosmo.angular_diameter_distance)]
+            cf4_tag = f", CF4={cf4_hit['d_cf4_mpc']:.1f} Mpc [DM={cf4_hit['dm_cf4']:.2f}]" if cf4_hit else ""
+            primary = {"mode": "extragalactic", "method": f"SDSS DR17 Redshift (z_helio={z_helio:.5f}, z_CMB={z_cmb:.5f} ± {z_err:.5f}, Planck18{cf4_tag})", "distance_pc": d_comov * 1e6, "lo_pc": d_comov * 1e6 * max(0.95, 1.0 - z_err / max(z_eff, 1e-5)), "hi_pc": d_comov * 1e6 * (1.0 + z_err / max(z_eff, 1e-5)), "d_comov_mpc": d_comov, "d_lum_mpc": d_lum, "d_ang_mpc": d_ang, "z": z_eff, "t_lookback_gyr": float(cosmo.lookback_time(z_eff).to_value(u.Gyr)), "d_cf4_mpc": cf4_hit["d_cf4_mpc"] if cf4_hit else np.nan}
+    if cf4_hit is not None:
+        dm, error = cf4_hit["dm_cf4"], (float(e) if pd.notna(e := cf4_hit.get("e_dm", np.nan)) and e >= 0 else np.nan)
+        primary = primary or {c: np.nan for c in ("d_comov_mpc", "d_lum_mpc", "d_ang_mpc", "z", "t_lookback_gyr")}
+        primary.update({"mode": "extragalactic", "method": f"Cosmicflows-4 matched distance modulus (DM={dm:.3f}); Planck18 redshift cross-check when available", "distance_kind": "distance_modulus", "distance_pc": cf4_hit["d_cf4_mpc"] * 1e6, "lo_pc": float(10 ** ((dm - error + 5) / 5)), "hi_pc": float(10 ** ((dm + error + 5) / 5)), "d_cf4_mpc": cf4_hit["d_cf4_mpc"], "dm_cf4": dm, "cf4_provenance": "VizieR:J/ApJ/944/94/table2"})
+    return primary
 
 def synthesize_target_distance(meta: dict, df: pd.DataFrame, tables: dict[str, pd.DataFrame], cone_deg: float, point_radius_arcsec: float = 15.0, use_cmb_z: bool = True, use_registry: bool = True, prefer_nearest: bool = False) -> tuple[dict, pd.Series | None, pd.DataFrame]:
     ra, dec, obj_type, canon, inp_name = meta["ra"], meta["dec"], meta["object_type"], meta.get("canonical_name", ""), meta.get("input_name", meta.get("canonical_name", ""))
@@ -228,31 +284,38 @@ def synthesize_target_distance(meta: dict, df: pd.DataFrame, tables: dict[str, p
     is_dark_cloud = (obj_type in DARK_CLOUD_OTYPES) or normalize_target_key(inp_name).startswith(("LDN ", "BARNARD ", "CB ")) or normalize_target_key(canon).startswith(("LDN ", "BARNARD ", "CB "))
     is_galaxy = obj_type in GALAXY_OTYPES and obj_type not in EXTENDED_OTYPES
     sdss_spec, hip_tbl, cf4 = tables.get("sdss_spec", pd.DataFrame()), tables.get("hipparcos2", pd.DataFrame()), tables.get("cosmicflows4", pd.DataFrame())
-    target_sc = SkyCoord(ra * u.deg, dec * u.deg)
-    if is_galaxy and len(sdss_spec) and {"ra", "dec", "z", "zErr"}.issubset(sdss_spec.columns):
-        sdss_spec = sdss_spec[np.isfinite(sdss_spec[["ra", "dec", "z", "zErr"]]).all(axis=1)].copy()
-        sdss_spec = sdss_spec.assign(separation=SkyCoord(sdss_spec["ra"].to_numpy() * u.deg, sdss_spec["dec"].to_numpy() * u.deg).separation(target_sc).arcsec).sort_values("separation")
-        sdss_spec = sdss_spec[(sdss_spec["separation"] <= point_radius_arcsec) & (sdss_spec["zErr"] >= 0)]
-    else:
-        sdss_spec = pd.DataFrame()
-    primary, point_row, cluster_members, cf4_hit = None, None, df.iloc[0:0].copy(), None
-    if is_galaxy and len(cf4) and {"ra", "dec", "dm_cf4"}.issubset(cf4.columns):
-        cf4 = cf4.assign(**{c: pd.to_numeric(cf4[c], errors="coerce") for c in ("ra", "dec", "dm_cf4", "e_dm") if c in cf4})
-        cf4 = cf4[np.isfinite(cf4[["ra", "dec", "dm_cf4"]].to_numpy(dtype=float)).all(axis=1)].copy()
-        if len(matched := cf4[SkyCoord(cf4["ra"].to_numpy() * u.deg, cf4["dec"].to_numpy() * u.deg).separation(target_sc).arcsec <= point_radius_arcsec]) == 1:
-            cf4_hit = {**(r := matched.iloc[0].to_dict()), "d_cf4_mpc": float(10 ** ((r["dm_cf4"] - 25) / 5))}
-    if is_galaxy and len(sdss_spec) > 0 and len(valid_z := sdss_spec[sdss_spec["z"] > 0.0005]) > 0:
-        z_helio, z_err, z_cmb = float(valid_z.iloc[0]["z"]), float(valid_z.iloc[0]["zErr"]), helio_to_cmb_z(float(valid_z.iloc[0]["z"]), ra, dec)
-        z_eff = max(1e-4, z_cmb if (use_cmb_z and z_helio < 0.05) else z_helio)
-        d_comov, d_lum, d_ang = [float(fn(z_eff).to_value(u.Mpc)) for fn in (cosmo.comoving_distance, cosmo.luminosity_distance, cosmo.angular_diameter_distance)]
-        cf4_tag = f", CF4={cf4_hit['d_cf4_mpc']:.1f} Mpc [DM={cf4_hit['dm_cf4']:.2f}]" if cf4_hit else ""
-        primary = {"mode": "extragalactic", "method": f"SDSS DR17 Redshift (z_helio={z_helio:.5f}, z_CMB={z_cmb:.5f} ± {z_err:.5f}, Planck18{cf4_tag})", "distance_pc": d_comov * 1e6, "lo_pc": d_comov * 1e6 * max(0.95, 1.0 - z_err / max(z_eff, 1e-5)), "hi_pc": d_comov * 1e6 * (1.0 + z_err / max(z_eff, 1e-5)), "d_comov_mpc": d_comov, "d_lum_mpc": d_lum, "d_ang_mpc": d_ang, "z": z_eff, "t_lookback_gyr": float(cosmo.lookback_time(z_eff).to_value(u.Gyr)), "d_cf4_mpc": cf4_hit["d_cf4_mpc"] if cf4_hit else np.nan}
-    if is_galaxy and cf4_hit is not None:
-        dm, error = cf4_hit["dm_cf4"], (float(e) if pd.notna(e := cf4_hit.get("e_dm", np.nan)) and e >= 0 else np.nan)
-        primary = primary or {c: np.nan for c in ("d_comov_mpc", "d_lum_mpc", "d_ang_mpc", "z", "t_lookback_gyr")}
-        primary.update({"mode": "extragalactic", "method": f"Cosmicflows-4 matched distance modulus (DM={dm:.3f}); Planck18 redshift cross-check when available", "distance_kind": "distance_modulus", "distance_pc": cf4_hit["d_cf4_mpc"] * 1e6, "lo_pc": float(10 ** ((dm - error + 5) / 5)), "hi_pc": float(10 ** ((dm + error + 5) / 5)), "d_cf4_mpc": cf4_hit["d_cf4_mpc"], "dm_cf4": dm, "cf4_provenance": "VizieR:J/ApJ/944/94/table2"})
-    if primary is None and is_galaxy:
-        primary = _abstain("NO_MATCHED_EXTRAGALACTIC_DISTANCE")
+    primary, point_row, cluster_members = None, None, df.iloc[0:0].copy()
+    if is_galaxy:
+        primary = _synthesize_galaxy_distance(ra, dec, sdss_spec, cf4, point_radius_arcsec, use_cmb_z=use_cmb_z)
+        if primary is None:
+            primary = _abstain("NO_MATCHED_EXTRAGALACTIC_DISTANCE")
+    if primary is None and not is_galaxy:
+        host_info = meta.get("extragalactic_host") if isinstance(meta.get("extragalactic_host"), dict) else None
+        if host_info is None:
+            if "extragalactic_host" in tables:
+                host_tbl = tables["extragalactic_host"]
+                host_info = host_tbl.iloc[0].to_dict() if len(host_tbl) > 0 else {"status": "none"}
+            else:
+                for g_name, g_ra, g_dec, g_maj, g_min, g_pa in LARGE_NEARBY_GALAXIES:
+                    if galaxy_ellipse_norm_r(ra, dec, g_ra, g_dec, g_maj, g_min, g_pa) <= 1.0:
+                        host_info = {"status": "host", "host_name": g_name, "host_ra": g_ra, "host_dec": g_dec, "host_maj_arcmin": g_maj, "confirmed": False, "match_kind": "ellipse"}
+                        break
+        if host_info and host_info.get("status") == "host":
+            if not bool(host_info.get("confirmed", False)) and obj_type in {"OpenCluster", "OpC", "Cl*", "GlC"} and len(df) > 0:
+                cand_res, cand_mem = synthesize_region_distance(df, cone_deg, prefer_nearest=prefer_nearest)
+                if cand_res["mode"] != "abstain" and has_foreground_cluster_in_target(cand_mem, ra, dec, meta.get("radius_deg"), cone_deg):
+                    return cand_res, None, cand_mem
+            host_ra, host_dec = float(host_info["host_ra"]), float(host_info["host_dec"])
+            host_cf4 = tables.get("host_cosmicflows4", cf4)
+            host_sdss = tables.get("host_sdss_spec", sdss_spec)
+            host_rad_arcsec = max(60.0, min(float(host_info.get("host_maj_arcmin") or 8.0) * 15.0, 300.0))
+            host_res = _synthesize_galaxy_distance(host_ra, host_dec, host_sdss, host_cf4, host_rad_arcsec, use_cmb_z=use_cmb_z, min_cz_cmb_kms=3000.0)
+            if host_res is not None:
+                host_res["distance_kind"] = "host"
+                host_res["host_name"] = host_info["host_name"]
+                host_res["method"] = f"Extragalactic Host Galaxy {host_info['host_name']} — {host_res['method']}"
+                return host_res, None, cluster_members
+            return _abstain("EXTRAGALACTIC_HOST", f"ABSTAIN (EXTRAGALACTIC_HOST: {host_info['host_name']})", host_name=host_info["host_name"]), None, cluster_members
     if primary is None and not is_extended:
         if len(near_gaia := (df[df["sep_arcsec"] <= point_radius_arcsec].sort_values("sep_arcsec") if len(df) > 0 and "sep_arcsec" in df else pd.DataFrame())) > 0:
             point_row = near_gaia.iloc[0]
