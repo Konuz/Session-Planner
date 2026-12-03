@@ -259,8 +259,11 @@ def main():
     dist_table.add_column()
     dist_table.add_row("Primary Method:", f"[bold]{primary['method']}[/bold]")
     if primary["mode"] == "extragalactic":
-        if primary.get("distance_kind") == "distance_modulus":
+        if primary.get("distance_kind") in ("distance_modulus", "host") and np.isfinite(primary.get("d_cf4_mpc", np.nan)):
             dist_table.add_row("CF4 Primary Distance:", f"{primary['d_cf4_mpc']:.2f} Mpc (DM={primary['dm_cf4']:.3f} mag)")
+        if primary.get("distance_kind") == "host" and has_d:
+            ci_tag = f"  (16–84% CI: [cyan]{lo_pc:,.1f} – {hi_pc:,.1f} pc[/cyan])" if np.isfinite(lo_pc) and np.isfinite(hi_pc) else ""
+            dist_table.add_row("Distance (parsecs):", f"[bold bright_green]{d_pc:,.1f} pc[/bold bright_green]{ci_tag}")
         if np.isfinite(primary["d_comov_mpc"]):
             dist_table.add_row("Redshift Comoving d_C:", f"{primary['d_comov_mpc']:.2f} Mpc")
             dist_table.add_row("Redshift Luminosity d_L:", f"{primary['d_lum_mpc']:.2f} Mpc | Angular Diameter d_A = {primary['d_ang_mpc']:.2f} Mpc")
