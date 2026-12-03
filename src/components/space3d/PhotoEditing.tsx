@@ -59,10 +59,10 @@ export function PhotoFlatView({ session }: { session: PhotoSession }) {
   if (!project) return null
   const { width, height } = size
   const frame = photoFrame(width, height, project, { top: 16, bottom: (size.bar ? size.bar + 12 : 0) + 16, side: 16 })
-  // Okręgi wszystkich obiektów rozwiązania; spoza 3D (bez odległości lub odznaczone) bledsze. Od największego,
-  // żeby obwódki mniejszych okręgów leżały na wierzchu.
+  // Okręgi zaznaczonych obiektów rozwiązania (odznaczony tylko, gdy jest wybrany na liście); bez odległości bledsze.
+  // Od największego, żeby obwódki mniejszych okręgów leżały na wierzchu.
   const inThreeD = new Set(cutsInThreeD(project.cuts))
-  const circles = [...project.cuts].sort((a, b) => b.radius - a.radius)
+  const circles = project.cuts.filter((cut) => cut.enabled || cut.id === activeId).sort((a, b) => b.radius - a.radius)
     .map((cut) => ({ cut, x: frame.x + cut.x * frame.scale, y: frame.y + cut.y * frame.scale, radius: cut.radius * frame.scale }))
   const covered = coveredPhotoCircles(circles)
 
@@ -117,11 +117,11 @@ export function PhotoCutEditor({ session, regressorJobs }: { session: PhotoSessi
     }
     return Array.from(groups)
   }, [cuts])
-  // Cały katalog naraz: zmienia tylko obiekty z ustaloną odległością (pozostałe i tak nie trafiają do 3D).
+  // Cały katalog naraz, także obiekty bez odległości: odznaczone znikają ze zdjęcia, nie tylko z 3D.
   const setGroupEnabled = (group: PhotoCut[], enabled: boolean) => {
     const current = session.getCurrentProject()
     if (!current) return
-    const ids = new Set(group.filter(hasDistance).map((c) => c.id))
+    const ids = new Set(group.map((c) => c.id))
     session.change({ ...current, cuts: current.cuts.map((c) => ids.has(c.id) ? { ...c, enabled } : c) })
   }
   const [distances, setDistances] = useState<{ key: string; data: PhotoDistances } | null>(null)
@@ -157,7 +157,7 @@ export function PhotoCutEditor({ session, regressorJobs }: { session: PhotoSessi
 
   return <div className="photo-editor">
     <div className="photo-editor-heading"><strong>Wycinki zdjęcia</strong><CloseButton label="Zamknij edycję wycinków" onClick={() => session.setEditing(false)} /></div>
-    <p className="dim">Obiekty z rozwiązania zdjęcia. Wybierz obiekt z listy albo kliknij obwódkę jego okręgu; zaznacz, które pokazać w 3D. Obiekty bez ustalonej odległości nie trafiają do 3D (na zdjęciu są bledsze).</p>
+    <p className="dim">Obiekty z rozwiązania zdjęcia. Wybierz obiekt z listy albo kliknij obwódkę jego okręgu; zaznacz, które pokazać; odznaczone znikają też ze zdjęcia. Obiekty bez ustalonej odległości nie trafiają do 3D (na zdjęciu są bledsze).</p>
     {(catalogSearch?.loading || catalogWarnings.length > 0) && <div aria-live="polite">
       {catalogSearch?.loading && <p className="dim">Pobieranie galaktyk PGC, kwazarów i gromad ACO…</p>}
       {catalogWarnings.map((warning) => <p key={warning} className="photo-notice">{warning}</p>)}
@@ -166,18 +166,17 @@ export function PhotoCutEditor({ session, regressorJobs }: { session: PhotoSessi
     <div className="photo-object-list">
       {cutsByCatalog.map(([id, group]) => {
         const label = id === 'M' ? 'Messier' : PHOTO_CATALOG_LABELS[id as PhotoCatalogKind] ?? EXTRA_CATALOGS.find((item) => item.id === id)?.label ?? id
-        const eligible = group.filter(hasDistance)
-        const shown = eligible.filter((c) => c.enabled).length
+        const shown = group.filter((c) => c.enabled).length
         return <details key={`${project.id}:${id}`} className="photo-object-group" open>
           <summary>
-            <input type="checkbox" aria-label={`Pokaż cały katalog ${label}`} checked={eligible.length > 0 && shown === eligible.length} disabled={!eligible.length}
-              ref={(el) => { if (el) el.indeterminate = shown > 0 && shown < eligible.length }}
-              title={eligible.length ? `Pokaż w 3D wszystkie obiekty z ustaloną odległością (${eligible.length})` : 'Żaden obiekt z tego katalogu nie ma ustalonej odległości'}
+            <input type="checkbox" aria-label={`Pokaż cały katalog ${label}`} checked={shown === group.length}
+              ref={(el) => { if (el) el.indeterminate = shown > 0 && shown < group.length }}
+              title="Pokaż albo ukryj wszystkie obiekty katalogu: okręgi na zdjęciu i, z ustaloną odległością, punkty w 3D"
               onChange={(e) => setGroupEnabled(group, e.target.checked)} />
             {label} <span className="dim">{group.length}</span>
           </summary>
           {group.map((c) => <div key={c.id} className={`photo-object-row${activeId === c.id ? ' active' : ''}`}>
-            <input type="checkbox" aria-label={`Pokaż ${c.id}`} checked={c.enabled && hasDistance(c)} disabled={!hasDistance(c)} title={hasDistance(c) ? undefined : regressorNotice(c, regressorJobs?.get(c.id)) ?? 'Bez ustalonej odległości: obiekt nie trafia do 3D'} onChange={(e) => updateCut(c.id, { enabled: e.target.checked })} />
+            <input type="checkbox" aria-label={`Pokaż ${c.id}`} checked={c.enabled} title={hasDistance(c) ? undefined : `${regressorNotice(c, regressorJobs?.get(c.id)) ?? 'Bez ustalonej odległości: obiekt nie trafia do 3D.'} Odznacz, żeby ukryć okrąg na zdjęciu.`} onChange={(e) => updateCut(c.id, { enabled: e.target.checked })} />
             <button onClick={() => setActiveId(c.id)}><span style={{ color: colors[c.type] ?? DEFAULT_ANNOTATION_COLORS[c.type] }}>{c.id}</span><small>{c.catalogMatch?.kind === 'QSO' ? 'Kwazar' : c.catalogMatch?.kind === 'ACO' ? 'Gromada gal.' : TYPE_INFO[c.type].short}</small></button>
           </div>)}
         </details>

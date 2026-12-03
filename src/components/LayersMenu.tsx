@@ -10,7 +10,7 @@ import { Range } from './Range'
 import { Select } from './Select'
 import { LayersIcon } from './SkyDome'
 import { useOutside } from './TopBar'
-import { glyphCanvas } from './space3d/markerGlyphs'
+import { glyphCanvas } from './space3d/glyphCanvas'
 import { GALAXY_LEVELS, type SpaceSettingsState } from './space3d/spaceSettings'
 
 export type LayerTypeCount = { type: ObjectType; count: number }

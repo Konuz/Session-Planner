@@ -314,6 +314,9 @@ input[type='checkbox']:checked::after {
   border-left: 2px solid #000;
   transform: rotate(-45deg);
 }
+/* Częściowy wybór (np. katalog wycinków z częścią obiektów): kreska w kolorze akcentu. */
+input[type='checkbox']:indeterminate { border-color: var(--accent); }
+input[type='checkbox']:indeterminate::after { content: ''; width: 8px; height: 2px; background: var(--accent); }
 
 /* Znaczniki jak etykiety filtrów na kartach strony: tło space-800, ramka space-700, mono. */
 .chip {
@@ -663,9 +666,7 @@ input[type='checkbox']:checked::after {
 .photo-object-list > .photo-object-group { margin: 0; color: inherit; font-size: inherit; }
 .photo-object-group > summary { padding: 6px 0; color: var(--accent); font: 11px var(--mono); cursor: pointer; border-bottom: 1px solid var(--border); }
 .photo-object-group > summary > span { float: right; }
-.photo-object-group > summary > input { margin: 0 6px 0 4px; vertical-align: middle; cursor: pointer; }
-.photo-object-group > summary > input:disabled { cursor: default; }
-.photo-object-row { display: flex; align-items: center; gap: 7px; border-bottom: 1px solid var(--border); }
+.photo-object-group > summary > input { margin: 0 6px 0 4px; vertical-align: middle; cursor: pointer; }.photo-object-row { display: flex; align-items: center; gap: 7px; border-bottom: 1px solid var(--border); }
 .photo-object-row.active { background: var(--accent-faint); }
 .photo-object-list button { background: none; border: 0; text-align: left; cursor: pointer; flex: 1; min-width: 0; padding: 5px 0; display: flex; justify-content: space-between; gap: 5px; }
 .photo-object-list small { color: var(--text-dim); font-size: 9px; }
