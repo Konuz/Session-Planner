@@ -70,7 +70,7 @@ def write_html_report(out_path: str, target_name: str, meta: dict, primary: dict
     est_html = "".join(f"<tr><td>{html.escape(r[0])}</td><td class='num'>{html.escape(r[1])}</td><td class='num'>{html.escape(r[2])}</td><td class='num'>{html.escape(r[3])}</td><td class='num'>{html.escape(r[4])}</td><td class='dim'>{html.escape(r[5])}</td></tr>" for r in est_rows)
     prop_html = "".join(f"<tr><td>{html.escape(r[0])}</td><td>{html.escape(clean_tag(r[1]))}</td><td class='num'>{html.escape(r[2])}</td></tr>" for r in prop_rows)
     d_pc, lo_pc, hi_pc = primary.get("distance_pc", np.nan), primary.get("lo_pc", np.nan), primary.get("hi_pc", np.nan)
-    d_banner = f"{d_pc:,.1f} pc <span class='ci'>(16–84% CI: {lo_pc:,.1f} – {hi_pc:,.1f} pc | {d_pc * 3.26156:,.0f} ly)</span>" if np.isfinite(d_pc) else f"ABSTAIN <span class='ci'>({html.escape(str(primary.get('abstain_reason', 'Unverified')))})</span>"
+    d_banner = f"{d_pc:,.1f} pc <span class='ci'>({f'16–84% CI: {lo_pc:,.1f} – {hi_pc:,.1f} pc | ' if (np.isfinite(lo_pc) and np.isfinite(hi_pc)) else ''}{d_pc * 3.26156:,.0f} ly)</span>" if np.isfinite(d_pc) else f"ABSTAIN <span class='ci'>({html.escape(str(primary.get('abstain_reason', 'Unverified')))})</span>"
     payload = json.dumps({"target": target_name, "canonical": meta["canonical_name"], "ra": meta["ra"], "dec": meta["dec"], "r_on_deg": r_on_deg, "cone_deg": cone_deg, "d_pc": float(d_pc) if np.isfinite(d_pc) else None, "lo_pc": float(lo_pc) if np.isfinite(lo_pc) else None, "hi_pc": float(hi_pc) if np.isfinite(hi_pc) else None, "ext": ext_break, "stars": stars}).replace("</", "<\\/")
     doc = f"""<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">

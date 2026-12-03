@@ -301,7 +301,11 @@ export function regressorDistance(result: RegressorResult, raDeg: number, decDeg
   } else {
     if (!Number.isFinite(result.distance_pc) || result.distance_pc <= 0) return null
     if (result.kind === 'group' && result.members < 5) return null
-    const hasBounds = result.lo_pc !== null && result.hi_pc !== null && Number.isFinite(result.lo_pc) && Number.isFinite(result.hi_pc) && result.hi_pc >= result.lo_pc
+    const hasAnyBound = (result.lo_pc !== null && result.lo_pc !== undefined) || (result.hi_pc !== null && result.hi_pc !== undefined)
+    const hasBounds = typeof result.lo_pc === 'number' && typeof result.hi_pc === 'number'
+      && Number.isFinite(result.lo_pc) && Number.isFinite(result.hi_pc) && result.lo_pc > 0
+      && result.lo_pc <= result.distance_pc && result.distance_pc <= result.hi_pc
+    if ((result.kind === 'group' || hasAnyBound) && !hasBounds) return null
     const sigma = hasBounds ? (result.hi_pc! - result.lo_pc!) / 2 * LY_PER_PC : null
     const cf4Method = (result.members ?? 1) > 1
       ? `moduł odległości grupy Cosmicflows-4 (${result.members} galaktyk)`

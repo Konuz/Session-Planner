@@ -100,7 +100,12 @@ def fetch_sdss_spectra(ra, dec, cone):
 
     table = SDSS.query_region(SkyCoord(ra=ra * u.deg, dec=dec * u.deg), radius=min(cone * 60.0, 2.9) * u.arcmin,
                               specobj_fields=["ra", "dec", "z", "zErr", "class"])
-    return table.to_pandas() if table is not None else pd.DataFrame()
+    if table is None or len(table) == 0:
+        return pd.DataFrame(columns=["ra", "dec", "z", "zErr", "class"])
+    frame = table.to_pandas()
+    if not {"ra", "dec", "z", "zErr"}.issubset(frame.columns):
+        raise ValueError("Niepełna odpowiedź SDSS")
+    return frame
 
 
 def fetch_cf4(ra, dec, cone):
@@ -125,6 +130,8 @@ def fetch_cf4(ra, dec, cone):
             response = requests.get(mirror, params={"-source": "J/ApJ/944/94/table2", "-c": f"{ra} {dec}", "-c.rd": f"{cone}",
                                                     "-out": "PGC,RAJ2000,DEJ2000,Vcmb,DM,e_DM", "-out.max": "50"}, timeout=8)
             response.raise_for_status()
+            if response.text.lstrip().startswith("<"):
+                raise ValueError("Niepełna odpowiedź VizieR")
             lines = [line for line in response.text.splitlines() if line.strip() and not line.startswith("#")]
             if len(lines) < 4:
                 # Pusty stożek: VizieR podaje opis tabeli bez wierszy. Krótka odpowiedź bez opisu to awaria lustra; jako
@@ -270,9 +277,13 @@ def run(ra, dec, radius, app_type):
         svt = clean_num(primary.get("sigma_vt_kms"))
         if app_type == "GC" and (d < 1800.0 or n < 20 or svt is None or svt > 45.0 or lo is None or hi is None or (hi - lo) / (2.0 * d) > 0.25):
             return {**base, "status": "abstain", "reason": "GC_BEYOND_GAIA_CONE"}
+        if lo is None or hi is None or not (0.0 < lo <= d <= hi):
+            return {**base, "status": "abstain", "reason": "INCONSISTENT_INTERVAL"}
         return {**base, "status": "ok", "kind": "group", "members": n, "distance_pc": d, "lo_pc": lo, "hi_pc": hi, "sigma_vt_kms": svt}
     if mode == "extragalactic":
         if finite(primary.get("dm_cf4")):
+            if (lo is not None or hi is not None) and (lo is None or hi is None or not (0.0 < lo <= d <= hi)):
+                return {**base, "status": "abstain", "reason": "INCONSISTENT_INTERVAL"}
             return {**base, "status": "ok", "kind": "cf4", "distance_pc": d, "lo_pc": lo, "hi_pc": hi}
         # z heliocentryczne z widma SDSS; odległość liczy aplikacja tak jak dla katalogu (CMB, H0 = 70, σ 300 km/s).
         import re
