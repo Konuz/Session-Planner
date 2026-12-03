@@ -273,7 +273,7 @@ export function sampling(scaleArcsecPx: number, seeingArcsec: number): Sampling 
 // ---------- Współrzędne galaktyczne (do widoku 3D) ----------
 
 /** J2000 → galaktyczne (IAU 1958, wg Hipparcos Vol. 1 §1.5.3). */
-const EQ_TO_GAL: Mat3 = [
+export const EQ_TO_GAL: Mat3 = [
   -0.0548755604, -0.8734370902, -0.4838350155,
   0.4941094279, -0.44482963, 0.7469822445,
   -0.867666149, -0.1980763734, 0.4559837762,

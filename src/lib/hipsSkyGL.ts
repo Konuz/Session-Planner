@@ -2,8 +2,7 @@
 // na nim kafelki szczegółowe dobrane do skali ekranu (`hipsSky.ts`). Wierzchołki to kierunki J2000, rzut stereograficzny
 // w shaderze ten sam co dla gwiazd; krycie z wysokości nad horyzontem, jasności nieba i granicy pokrycia.
 import type { Mat3, Vec3 } from './astro'
-import { DEG } from './astro'
-import { allskyUvRect, ALLSKY_ORDER, detailOrder, detailOrderScale, NSNS_EDGE_DEC, segmentsFor, tileMesh, tileView, visibleTiles, type TileMesh } from './hipsSky'
+import { allskyUvRect, ALLSKY_ORDER, coverageEdgeZ, detailOrder, detailOrderScale, segmentsFor, tileMesh, tileView, visibleTiles, type TileMesh } from './hipsSky'
 import type { Survey } from './hips'
 import { fetchTile } from './hipsTiles'
 import { imageCache } from './imageCache'
@@ -101,6 +100,7 @@ export function createHipsSkyLayer(gl: WebGL2RenderingContext, survey: Survey, o
   const uM = u('u_m'), uZen = u('u_zen'), uScale = u('u_scale'), uCenter = u('u_center'), uRes = u('u_res'), uBright = u('u_bright'), uEdge = u('u_edge')
   const uSwapRedBlue = u('u_swapRedBlue')
   const base = survey.mirrors[0]
+  const edgeDec = survey.minDecDeg
   const tiles = new Map<string, Tile>()
   const allskyMeshes = new Map<number, Mesh>()
   // Najnowszy poziom pokrywa starsze, które wypełniają luki po błędach i podczas ruchu widoku.
@@ -202,7 +202,7 @@ export function createHipsSkyLayer(gl: WebGL2RenderingContext, survey: Survey, o
       allskyFailedAt = performance.now()
       retryLater()
       scheduleDraw(true)
-      console.error('Kopuła: podkład NSNS', e)
+      console.error(`Kopuła: podkład ${survey.label}`, e)
     }
   }
 
@@ -271,7 +271,7 @@ export function createHipsSkyLayer(gl: WebGL2RenderingContext, survey: Survey, o
       const inView = (order: number) => {
         let pixels = visibleByOrder.get(order)
         if (!pixels) {
-          pixels = visibleTiles(order, view, f.zen, NSNS_EDGE_DEC - 1)
+          pixels = visibleTiles(order, view, f.zen, edgeDec - 1)
           visibleByOrder.set(order, pixels)
         }
         return pixels
@@ -329,7 +329,7 @@ export function createHipsSkyLayer(gl: WebGL2RenderingContext, survey: Survey, o
       gl.uniform1f(uBright, f.bright)
       gl.uniform1i(uSwapRedBlue, f.swapRedBlue ? 1 : 0)
       // Brzeg pokrycia wygaszany w pasie ±0,5° wokół granicy (sin δ).
-      gl.uniform2f(uEdge, Math.sin((NSNS_EDGE_DEC - 0.5) * DEG), Math.sin((NSNS_EDGE_DEC + 0.5) * DEG))
+      gl.uniform2f(uEdge, ...coverageEdgeZ(edgeDec))
       gl.activeTexture(gl.TEXTURE0)
       const drawAllsky = () => {
         if (!allsky) return
@@ -395,7 +395,7 @@ export function createHipsSkyLayer(gl: WebGL2RenderingContext, survey: Survey, o
             preloadTiles = levels.filter((level) => level > 0 && level <= survey.maxOrder).flatMap((level) => {
               // Bierzemy pole dopiero na progu zmiany rozdzielczości. Przy powiększaniu będzie ono mniejsze.
               const nextView = tileView({ ...f, scale: detailOrderScale(level) })
-              return visibleTiles(level, nextView, f.zen, NSNS_EDGE_DEC - 1)
+              return visibleTiles(level, nextView, f.zen, edgeDec - 1)
                 .map((npix) => ({ order: level, npix, key: `${level}/${npix}` }))
             })
           }

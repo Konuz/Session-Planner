@@ -4,7 +4,7 @@
 import { DEG, normDeg } from './astro'
 import { healpixFaceXY, nestIndex } from './healpix'
 
-export type SurveyId = 'dss2' | 'nsns' | 'nsnsRgb' | 'nsnsOhs'
+export type SurveyId = 'dss2' | 'nsns' | 'nsnsRgb' | 'nsnsOhs' | 'gaiaDr4v2'
 export type ImageMode = 'color' | 'red' | 'swap-rb'
 
 export interface Survey {
@@ -64,6 +64,18 @@ export const SURVEYS: Record<SurveyId, Survey> = {
     minDecDeg: -16,
     mirrors: ['/api/hips/nsns-ohs8'],
     timeoutMs: 20000,
+  },
+  // Barwna mapa Drogi Mlecznej z Gaia DR4 (ESA/Gaia/DPAC, CC BY-SA 3.0 IGO): obraz ESA 16000 × 8000 (rzut CAR, 81″/px)
+  // rozjaśniony i przerzutowany na kafelki skryptem `scripts/gaia-dr4-hips.ts`, podawany z dysku przez pośrednika; piksel
+  // rzędu 3 to 51,5″. To światło gwiazd: bez mgławic emisyjnych, pył widać tylko jako cień. Identyfikator z wersją, bo jest
+  // kluczem Cache Storage: inne kafelki zestawu wymagają nowego.
+  gaiaDr4v2: {
+    id: 'gaiaDr4v2',
+    label: 'Gaia DR4',
+    credit: 'ESA/Gaia/DPAC · CC BY-SA 3.0 IGO',
+    maxOrder: 3,
+    minDecDeg: -90,
+    mirrors: ['/api/hips/gaia-dr4-v2'],
   },
 }
 

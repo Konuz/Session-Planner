@@ -104,6 +104,21 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+it.each([['nsns', false], ['gaiaDr4v2', true]] as const)('przegląd %s przy biegunie południowym: kafelki pobierane = %s', (id, expected) => {
+  const sky = setup(SURVEYS[id])
+  const calls = vi.mocked(fetchTile).mockClear().mock.calls
+  try {
+    // Widok obrócony o 180° wokół osi x: środek na δ = −90°, zenit tamże.
+    sky.layer.draw({
+      eqToView: [1, 0, 0, 0, -1, 0, 0, 0, -1], zen: [0, 0, -1],
+      scale: 206264.806 / 50, width: 128, height: 128, cx: 64, cy: 64, dpr: 1, bright: 1, allowDecode: true,
+    })
+    expect(calls.length > 0).toBe(expected)
+  } finally {
+    sky.layer.dispose()
+  }
+})
+
 it('po zmianie proporcji mapy pobiera nowe brzegi i pomija kafelki daleko za krótszym bokiem', async () => {
   const sky = setup()
   const calls = vi.mocked(fetchTile).mockClear().mock.calls

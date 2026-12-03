@@ -1,6 +1,6 @@
 import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
-import { loadEnv } from 'vite'
+import { loadEnv, type PreviewServer } from 'vite'
 import { defineConfig } from 'vitest/config'
 import { createHipsProxy } from './server/hipsProxy.ts'
 import { photoApi } from './server/photo.ts'
@@ -8,30 +8,28 @@ import type { ServerResponse } from 'node:http'
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '')
+  // Trasy API serwera w `vite` i w `vite preview` (podgląd zbudowanej aplikacji, np. kopuła z kafelkami HiPS na 4173).
+  const useApi = (server: Pick<PreviewServer, 'middlewares' | 'config'>) => {
+    const apiError = (error: unknown, res: ServerResponse) => {
+      server.config.logger.error(error instanceof Error ? error.stack ?? error.message : String(error))
+      if (res.destroyed || res.writableEnded) return
+      if (res.headersSent) { res.destroy(); return }
+      res.statusCode = 500
+      res.setHeader('Content-Type', 'application/json; charset=utf-8')
+      res.end(JSON.stringify({ error: 'Błąd serwera. Spróbuj ponownie.' }))
+    }
+    server.middlewares.use('/api/photo', (req, res) => {
+      photoApi(req, res, env).catch((error) => apiError(error, res))
+    })
+    const hipsApi = createHipsProxy(env)
+    server.middlewares.use('/api/hips', (req, res) => {
+      hipsApi(req, res).catch((error) => apiError(error, res))
+    })
+  }
   return {
     plugins: [
       react(),
-      {
-        name: 'tracker-api',
-        apply: 'serve',
-        configureServer(server) {
-          const apiError = (error: unknown, res: ServerResponse) => {
-            server.config.logger.error(error instanceof Error ? error.stack ?? error.message : String(error))
-            if (res.destroyed || res.writableEnded) return
-            if (res.headersSent) { res.destroy(); return }
-            res.statusCode = 500
-            res.setHeader('Content-Type', 'application/json; charset=utf-8')
-            res.end(JSON.stringify({ error: 'Błąd serwera. Spróbuj ponownie.' }))
-          }
-          server.middlewares.use('/api/photo', (req, res) => {
-            photoApi(req, res, env).catch((error) => apiError(error, res))
-          })
-          const hipsApi = createHipsProxy(env)
-          server.middlewares.use('/api/hips', (req, res) => {
-            hipsApi(req, res).catch((error) => apiError(error, res))
-          })
-        },
-      },
+      { name: 'tracker-api', apply: 'serve', configureServer: useApi, configurePreviewServer: useApi },
       VitePWA({
       registerType: 'autoUpdate',
       includeAssets: ['favicon.png'],

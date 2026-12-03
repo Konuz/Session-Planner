@@ -1,12 +1,22 @@
 import { describe, expect, it } from 'vitest'
 import { DEG, unitVector, type Mat3, type Vec3 } from './astro'
 import { healpixFaceXY, nestIndex, nestToFaceXY } from './healpix'
-import { allskyUvRect, detailOrder, isSkyLook, skyLookSurvey, tileMesh, tileView, visibleTiles } from './hipsSky'
+import { allskyUvRect, catalogStarsOpacity, coverageEdgeZ, detailOrder, isSkyLook, skyLookSurvey, tileMesh, tileView, visibleTiles } from './hipsSky'
 import { viewMatrix } from './projection'
 
 const toRaDec = (v: ArrayLike<number>, i = 0): [number, number] => [((Math.atan2(v[i + 1], v[i]) / DEG) + 360) % 360, Math.asin(v[i + 2]) / DEG]
 
 describe('kopuła NSNS', () => {
+  it('gwiazdy katalogu nad mapą Gaia: brak przy szerokim polu, pełne przy zbliżeniu poniżej piksela kafelka', () => {
+    // Piksel kafelka rzędu 3: 51,5″.
+    expect(catalogStarsOpacity(400)).toBe(0)
+    expect(catalogStarsOpacity(162 + 0.1)).toBe(0)
+    expect(catalogStarsOpacity(81 * Math.SQRT2)).toBeCloseTo(0.5, 2)
+    expect(catalogStarsOpacity(81 - 0.1)).toBe(1)
+    expect(catalogStarsOpacity(14)).toBe(1)
+    expect(catalogStarsOpacity(90)).toBeGreaterThan(catalogStarsOpacity(120))
+  })
+
   it('siatka kafelka: u to kolumna (y ściany), v to wiersz (x ściany), jak w obrazie kafelka HiPS', () => {
     const order = 3
     const [face, ix0, iy0] = healpixFaceXY(order, 314.7, 44.3)
@@ -80,5 +90,17 @@ describe('kopuła NSNS', () => {
     expect([skyLookSurvey('default'), skyLookSurvey('nsns'), skyLookSurvey('nsnsRgb')]).toEqual([null, 'nsns', 'nsnsRgb'])
     expect(isSkyLook('dss2')).toBe(false)
     expect(nestToFaceXY(3, 767)).toEqual([11, 7, 7])
+    expect(isSkyLook('gaia')).toBe(true)
+    expect(skyLookSurvey('gaia')).toBe('gaiaDr4v2')
+  })
+
+  it('brzeg pokrycia: pas ±0,5° wokół granicy, a przegląd całego nieba bez wygaszania', () => {
+    const [lo, hi] = coverageEdgeZ(-16)
+    expect(lo).toBeCloseTo(Math.sin(-16.5 * DEG), 12)
+    expect(hi).toBeCloseTo(Math.sin(-15.5 * DEG), 12)
+    // Na −90° oba brzegi pasa dałyby ten sam sinus (smoothstep bez szerokości); cały pas musi leżeć pod biegunem.
+    const [south0, south1] = coverageEdgeZ(-90)
+    expect(south0).toBeLessThan(south1)
+    expect(south1).toBeLessThan(-1)
   })
 })

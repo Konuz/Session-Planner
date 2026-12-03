@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -12,6 +12,7 @@ describe('parseHipsPath', () => {
     expect(parseHipsPath('/nsns-rgb8/Norder5/Dir10000/Npix12287.jpg')).toEqual({ set: 'nsns-rgb8', order: 5, npix: 12287 })
     expect(parseHipsPath('/api/hips/nsns-tc8/Norder3/Allsky.jpg')).toEqual({ set: 'nsns-tc8', order: 3, npix: 'allsky' })
     expect(parseHipsPath('/api/hips/nsns-ohs8/Norder6/Dir40000/Npix49151.jpg')).toEqual({ set: 'nsns-ohs8', order: 6, npix: 49151 })
+    expect(parseHipsPath('/api/hips/gaia-dr4-v2/Norder3/Dir0/Npix767.jpg')).toEqual({ set: 'gaia-dr4-v2', order: 3, npix: 767 })
   })
 
   it('odrzuca obce zestawy, rzędy i numery poza HEALPix, zły katalog i Allsky innego rzędu', () => {
@@ -20,6 +21,7 @@ describe('parseHipsPath', () => {
       '/api/hips/nsns-tc8/Norder6/Dir0/Npix1.jpg',
       '/api/hips/nsns-rgb8/Norder6/Dir0/Npix1.jpg',
       '/api/hips/nsns-ohs8/Norder7/Dir0/Npix1.jpg',
+      '/api/hips/gaia-dr4-v2/Norder4/Dir0/Npix1.jpg',
       '/api/hips/nsns-ohs8/Norder6/Dir40000/Npix49152.jpg',
       '/api/hips/nsns-tc8/Norder5/Dir10000/Npix12288.jpg',
       '/api/hips/nsns-tc8/Norder5/Dir0/Npix10000.jpg',
@@ -100,6 +102,21 @@ describe('pośrednik kafelków', () => {
       expect((await get('/api/hips/nsns-ohs8/Norder6/Dir10000/Npix16385.jpg')).status).toBe(404)
       expect(offline).not.toHaveBeenCalled()
     })
+  })
+
+  it('zestaw bez źródła (Gaia DR4) podaje tylko pliki z dysku i nigdy nie pyta sieci', async () => {
+    const jpeg = await sharp({ create: { width: 8, height: 8, channels: 3, background: '#123456' } }).jpeg().toBuffer()
+    await mkdir(join(dir, 'gaia-dr4-v2', 'Norder3'), { recursive: true })
+    await writeFile(join(dir, 'gaia-dr4-v2', 'Norder3', 'Allsky.jpg'), jpeg)
+    const upstream = vi.fn(async () => new Response('', { status: 503 }))
+    await withServer(upstream as unknown as typeof fetch, async (get) => {
+      expect((await get('/api/hips/gaia-dr4-v2/Norder3/Allsky.jpg')).status).toBe(200)
+      const missing = await get('/api/hips/gaia-dr4-v2/Norder3/Dir0/Npix7.jpg')
+      expect(missing.status).toBe(404)
+      expect(missing.headers.get('cache-control')).toBe('no-store')
+      expect(upstream).not.toHaveBeenCalled()
+    })
+    await expect(mirrorSet(createHipsStore({ HIPS_CACHE_DIR: dir }, upstream as unknown as typeof fetch), 'gaia-dr4-v2')).rejects.toThrow('bez źródła')
   })
 
   it('404 źródła zapamiętuje, awarii źródła nie', async () => {

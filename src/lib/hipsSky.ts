@@ -1,11 +1,11 @@
-// Wygląd nieba na kopule: domyślny (Droga Mleczna z konturów i gwiazdy katalogu) albo przegląd NSNS true-color z kafelków
-// HiPS. Tu tylko geometria bez WebGL: dobór rzędu do skali ekranu, kafelki w polu widzenia i siatki kafelków
+// Wygląd nieba na kopule: domyślny (Droga Mleczna z konturów i gwiazdy katalogu) albo przegląd z kafelków HiPS (NSNS,
+// mapa strumienia Gaia). Tu tylko geometria bez WebGL: dobór rzędu do skali ekranu, kafelki w polu widzenia i siatki kafelków
 // (kierunki J2000 + współrzędne tekstury); rzut stereograficzny liczy shader warstwy (`hipsSkyGL.ts`), jak dla gwiazd.
 import { DEG, type Mat3, type Vec3 } from './astro'
 import { faceXYToVec, nestToFaceXY } from './healpix'
 import { tileOrderFor, tilePixelArcsec, type SurveyId } from './hips'
 
-export type SkyLook = 'default' | 'nsns' | 'nsnsRgb' | 'nsnsOhs' | 'nsnsSho'
+export type SkyLook = 'default' | 'nsns' | 'nsnsRgb' | 'nsnsOhs' | 'nsnsSho' | 'gaia'
 
 /** `survey`: przegląd HiPS wyglądu (null: domyślne niebo bez kafelków). */
 export const SKY_LOOKS: { id: SkyLook; label: string; survey: SurveyId | null }[] = [
@@ -14,6 +14,7 @@ export const SKY_LOOKS: { id: SkyLook; label: string; survey: SurveyId | null }[
   { id: 'nsnsRgb', label: 'NSNS bez Hα (DR0.2)', survey: 'nsnsRgb' },
   { id: 'nsnsOhs', label: 'NSNS OHS (DR0.2)', survey: 'nsnsOhs' },
   { id: 'nsnsSho', label: 'NSNS SHO (DR0.2)', survey: 'nsnsOhs' },
+  { id: 'gaia', label: 'Gaia DR4 (światło gwiazd)', survey: 'gaiaDr4v2' },
 ]
 
 export function skyLookSurvey(look: SkyLook): SurveyId | null {
@@ -24,8 +25,26 @@ export function isSkyLook(value: unknown): value is SkyLook {
   return SKY_LOOKS.some((l) => l.id === value)
 }
 
-/** Granica pokrycia NSNS przyjęta na kopule: na północ obraz zamiast gwiazd katalogu, na południe dotychczasowe tło. */
-export const NSNS_EDGE_DEC = -16
+/**
+ * Pas wygaszania obrazu przeglądu wokół granicy pokrycia `minDecDeg` (±0,5°) jako [sin δ dolny, sin δ górny].
+ * Przegląd całego nieba dostaje pas pod biegunem: na −90° oba sinusy byłyby równe, a smoothstep bez szerokości jest nieokreślony.
+ */
+export function coverageEdgeZ(minDecDeg: number): [number, number] {
+  return minDecDeg <= -90 ? [-3, -2] : [Math.sin((minDecDeg - 0.5) * DEG), Math.sin((minDecDeg + 0.5) * DEG)]
+}
+
+/** Piksel obrazu ESA Gaia DR4 (16000 px na 360°), z którego powstały kafelki zestawu `gaia-dr4-v2`. */
+export const GAIA_DR4_SOURCE_ARCSEC = (360 * 3600) / 16000
+
+/**
+ * Krycie gwiazd katalogu nad mapą Gaia DR4, która nie rozdziela gwiazd, przy skali ekranu [″/px]: 0 przy 2 pikselach
+ * obrazu źródłowego na piksel ekranu i więcej (pole ok. 29° przy wysokości kopuły 680 px), 1 od 1 piksela (ok. 15°;
+ * dalej obraz już tylko się rozmywa), między nimi liniowo w skali logarytmicznej.
+ */
+export function catalogStarsOpacity(arcsecPerPx: number): number {
+  const t = 1 - Math.log2(arcsecPerPx / GAIA_DR4_SOURCE_ARCSEC)
+  return Math.max(0, Math.min(1, t))
+}
 
 /** Podkład z Allsky: kafelki rzędu 3 po 64 px, 27 w wierszu. */
 export const ALLSKY_ORDER = 3

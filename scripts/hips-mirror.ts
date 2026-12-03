@@ -4,10 +4,12 @@
 // Przerwane uruchomienie można powtórzyć: gotowe kafelki są czytane z dysku.
 import { createHipsStore, HIPS_SETS, mirrorSet } from '../server/hipsProxy.ts'
 
-const sets = process.argv.slice(2).length ? process.argv.slice(2) : Object.keys(HIPS_SETS)
-const unknown = sets.filter((s) => !Object.hasOwn(HIPS_SETS, s))
+// Zestawy bez źródła w sieci (mapa Gaia DR4) powstają lokalnie: node scripts/gaia-dr4-hips.ts.
+const mirrored = Object.keys(HIPS_SETS).filter((s) => HIPS_SETS[s].url)
+const sets = process.argv.slice(2).length ? process.argv.slice(2) : mirrored
+const unknown = sets.filter((s) => !mirrored.includes(s))
 if (unknown.length) {
-  console.error(`Nieznane zestawy: ${unknown.join(', ')}. Dostępne: ${Object.keys(HIPS_SETS).join(', ')}`)
+  console.error(`Nieznane zestawy: ${unknown.join(', ')}. Dostępne: ${mirrored.join(', ')}`)
   process.exit(1)
 }
 const store = createHipsStore(process.env)

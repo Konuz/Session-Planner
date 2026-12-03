@@ -144,6 +144,8 @@ export function LayersMenu({ threeD = false, settings, typeCounts = [], defaultO
   const showGalaxyLines = useStore((s) => s.showGalaxyLines)
   const skyLook = useStore((s) => s.skyLook)
   const setSkyLook = useStore((s) => s.setSkyLook)
+  const lookSurveyId = skyLookSurvey(skyLook)
+  const lookSurvey = lookSurveyId ? SURVEYS[lookSurveyId] : null
   // Warstwy z suwakiem krycia pod przełącznikiem (widocznym, gdy warstwa jest włączona).
   const outlinesOpacity = useStore((s) => s.outlinesOpacity)
   const ownPhotosOpacity = useStore((s) => s.ownPhotosOpacity)
@@ -236,7 +238,12 @@ export function LayersMenu({ threeD = false, settings, typeCounts = [], defaultO
           ) : (
             <>
               <div className="layers-choice layers-inline">
-                {skyLookSurvey(skyLook) && <span className="layers-note">{SURVEYS[skyLookSurvey(skyLook)!].credit}. Na południe od −16° gwiazdy katalogu.</span>}
+                {lookSurvey && (
+                  <span className="layers-note">
+                    {lookSurvey.credit}.{' '}
+                    {lookSurvey.minDecDeg > -90 ? `Na południe od ${String(lookSurvey.minDecDeg).replace('-', '−')}° gwiazdy katalogu.` : 'Mapa światła gwiazd: bez mgławic emisyjnych.'}
+                  </span>
+                )}
                 <span className="label">Wygląd nieba</span>
                 <Select
                   className="control sky-look-select"

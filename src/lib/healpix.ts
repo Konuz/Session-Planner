@@ -1,6 +1,9 @@
 // HEALPix NESTED (Górski i in. 2005): ściana bazowa i współrzędne piksela na rzędzie `order` (nside = 2^order).
 // Algorytm loc2pix z HEALPix C++; czapki polarne liczone przez cos δ, dokładne także tuż przy biegunie.
-import { DEG, type Vec3 } from './astro'
+// Bez importów wartości: moduł czyta też skrypt kafelków Gaia DR4 (Node bez bundlera nie rozwiąże './astro').
+import type { Vec3 } from './astro'
+
+const DEG = Math.PI / 180
 
 export function healpixFaceXY(order: number, raDeg: number, decDeg: number): [number, number, number] {
   const nside = 2 ** order

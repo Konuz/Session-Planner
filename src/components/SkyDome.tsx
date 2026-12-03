@@ -25,7 +25,7 @@ import { FREE_ROAM_LABEL, isField } from '../lib/fieldTarget'
 import { fmtNum, fmtTime } from '../lib/format'
 import { frameCorners, gnomonicInverse } from '../lib/framing'
 import { SURVEYS } from '../lib/hips'
-import { NSNS_EDGE_DEC, skyLookSurvey } from '../lib/hipsSky'
+import { catalogStarsOpacity, skyLookSurvey } from '../lib/hipsSky'
 import { horizonAltitude } from '../lib/horizon'
 import { altitudeTrack, localHourTicks, nightGrid } from '../lib/night'
 import { loadOutlines, pointInOutline, polygonArea, type Outline } from '../lib/outlines'
@@ -470,7 +470,13 @@ export function SkyDome({ playing = false }: Props) {
     const nsnsSky = skySurvey ? hipsLayer.current : null
     nsnsSky?.draw({ eqToView: proj.eqToView, zen, scale: proj.scale, cx: proj.cx, cy: proj.cy, width: size.w, height: size.h, dpr, bright, allowDecode: !playing, swapRedBlue: skyLook === 'nsnsSho' })
     const nsnsShown = !!nsnsSky?.ready()
-    starGL.current?.draw(proj.eqToView, zen, proj, size.w, size.h, dpr, magLimit, bright, nsnsShown ? Math.sin(NSNS_EDGE_DEC * DEG) : 2, !skySurvey)
+    // Granica pokrycia przeglądu (NSNS −16°, Gaia −90°: całe niebo bez gwiazd katalogu i smugi Drogi Mlecznej).
+    const coverDec = skySurvey ? SURVEYS[skySurvey].minDecDeg : 90
+    // Mapa Gaia DR4 nie rozdziela gwiazd: przy zbliżeniu gwiazdy katalogu wracają na całym niebie, z przenikaniem
+    // i z poświatą jasnych gwiazd jak na domyślnym niebie (bez niej giną na szarym tle mapy).
+    const starsOver = nsnsShown && skySurvey === 'gaiaDr4v2' ? catalogStarsOpacity(206264.806 / proj.scale) : 0
+    const hideStarsZ = nsnsShown && !starsOver ? Math.sin(coverDec * DEG) : 2
+    starGL.current?.draw(proj.eqToView, zen, proj, size.w, size.h, dpr, magLimit, starsOver ? bright * starsOver : bright, hideStarsZ, !skySurvey || starsOver > 0)
     // Moje zdjęcia nad gwiazdami, pod całą nakładką (kontury na wierzchu); jasność niezależna od pory dnia.
     if (starGL.current && showOwnPhotos) {
       photoLayer.current?.draw({ proj, horMatrix, horizon, width: size.w, height: size.h, dpr, opacity: ownPhotosOpacity, selectedId: selected?.id ?? null, allowDecode: !playing })
@@ -484,7 +490,7 @@ export function SkyDome({ playing = false }: Props) {
     }
 
     // Smuga Drogi Mlecznej pod siatką i liniami (wszystko na spodzie, pod gwiazdami); w dzień i zmierzchu słabsza razem z gwiazdami.
-    if (milkyWay) drawMilkyWay(uctx, proj, milkyWay, horizon, size.w, size.h, 0.3 * bright * bright, interacting || playing ? MW_STEP * 2 : MW_STEP, nsnsShown ? NSNS_EDGE_DEC : 90)
+    if (milkyWay && !(nsnsShown && coverDec <= -90)) drawMilkyWay(uctx, proj, milkyWay, horizon, size.w, size.h, 0.3 * bright * bright, interacting || playing ? MW_STEP * 2 : MW_STEP, nsnsShown ? coverDec : 90)
 
     const toScreenHor = (alt: number, az: number) => proj.hor(horizontalToVec({ altDeg: alt, azDeg: az }))
 
@@ -1479,7 +1485,7 @@ export function SkyDome({ playing = false }: Props) {
       {(skySurvey || (!framePinned && frameCenter)) && (
         <div className="sky-hud bl">
           {!framePinned && frameCenter && <FrameCoordinates center={frameCenter} onApply={applyFrameCoordinates} />}
-          {skySurvey && (hipsLayer.current?.failed() ? 'NSNS: nie udało się pobrać nieba z /api/hips/ · ponawiam co 20 s' : `${skyLook === 'nsnsSho' ? 'NSNS SHO' : SURVEYS[skySurvey].label} · ${SURVEYS[skySurvey].credit}`)}
+          {skySurvey && (hipsLayer.current?.failed() ? `${SURVEYS[skySurvey].label}: nie udało się pobrać nieba z /api/hips/ · ponawiam co 20 s` : `${skyLook === 'nsnsSho' ? 'NSNS SHO' : SURVEYS[skySurvey].label} · ${SURVEYS[skySurvey].credit}`)}
         </div>
       )}
       <div className="sky-hud br" style={{ display: 'flex', gap: 6, alignItems: 'center' }}>

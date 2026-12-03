@@ -3,17 +3,21 @@
 // raz, przekodowujemy do JPEG (ok. 9× mniej; przezroczystość poza pokryciem staje się czernią) i trzymamy na dysku.
 // Status HiPS „clonable” pozwala na taką kopię; przekodowane kafelki zostają na tej samej licencji. `mirrorSet`
 // (skrypt `scripts/hips-mirror.ts`) pobiera cały zestaw z góry; znacznik `mirror-complete.json` w katalogu zestawu
-// mówi pośrednikowi, że brak pliku na dysku to brak kafelka, bez pytania źródła.
+// mówi pośrednikowi, że brak pliku na dysku to brak kafelka, bez pytania źródła. Zestaw bez źródła (barwna mapa Gaia DR4)
+// powstaje na dysku skryptem `scripts/gaia-dr4-hips.ts`.
 import { access, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import sharp from 'sharp'
 
-export const HIPS_SETS: Record<string, { url: string; maxOrder: number }> = {
+/** Zestawy kafelków; bez `url` zestaw jest tylko na dysku, a brak pliku to 404 bez pytania sieci. */
+export const HIPS_SETS: Record<string, { url?: string; maxOrder: number }> = {
   'nsns-tc8': { url: 'https://www.simg.de/nebulae3/dr0_1/tc8', maxOrder: 5 },
   'nsns-rgb8': { url: 'https://www.simg.de/nebulae3/dr0_2/rgb8', maxOrder: 5 },
   'nsns-ohs8': { url: 'https://www.simg.de/nebulae3/dr0_2/ohs8', maxOrder: 6 },
+  // Barwna mapa Gaia DR4 (ESA/Gaia/DPAC, CC BY-SA 3.0 IGO) rozjaśniona i przerzutowana na HiPS przez `scripts/gaia-dr4-hips.ts`.
+  'gaia-dr4-v2': { maxOrder: 3 },
 }
 /** Katalog bufora na dysku; domyślnie `scripts/.cache/hips-proxy` (poza git). */
 export type HipsProxyEnv = { HIPS_CACHE_DIR?: string }
@@ -88,11 +92,12 @@ export function createHipsStore(env: HipsProxyEnv = process.env as HipsProxyEnv,
     const file = join(dir, tile.set, `${rel}.jpg`)
     const cached = await readFile(file).catch(() => null)
     if (cached && cached.length > 0) return cached
-    if (await access(join(dir, tile.set, MIRROR_MARKER)).then(() => true, () => false)) return null
+    const { url } = HIPS_SETS[tile.set]
+    if (!url || await access(join(dir, tile.set, MIRROR_MARKER)).then(() => true, () => false)) return null
     const release = await slot()
     let png: Buffer
     try {
-      const response = await fetchImpl(`${HIPS_SETS[tile.set].url}/${rel}.png`, { signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS) })
+      const response = await fetchImpl(`${url}/${rel}.png`, { signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS) })
       if (response.status === 404) { void response.body?.cancel().catch(() => {}); return null }
       if (!response.ok) { void response.body?.cancel().catch(() => {}); throw new Error(`HTTP ${response.status}`) }
       png = await readBytes(response, MAX_UPSTREAM_BYTES)
@@ -130,6 +135,7 @@ export interface MirrorProgress { order: number | 'allsky'; done: number; total:
  */
 export async function mirrorSet(store: HipsStore, set: string, onProgress: (p: MirrorProgress) => void = () => {}): Promise<{ tiles: number; missing: number; failed: number }> {
   const { url, maxOrder } = HIPS_SETS[set]
+  if (!url) throw new Error(`${set}: zestaw bez źródła w sieci`)
   const totals = { tiles: 0, missing: 0, failed: 0 }
   const fetchWithRetry = async (tile: HipsTilePath): Promise<Buffer | null | 'failed'> => {
     for (let attempt = 1; ; attempt++) {
@@ -176,7 +182,8 @@ export function createHipsProxy(env: HipsProxyEnv = process.env as HipsProxyEnv,
     if (!tile) { res.writeHead(404).end(); return }
     let jpeg: Buffer | null
     try { jpeg = await store.load(tile) } catch { if (!res.headersSent) res.writeHead(502, { 'Cache-Control': 'no-store' }).end(); return }
-    if (!jpeg) { res.writeHead(404, { 'Cache-Control': 'public, max-age=86400' }).end(); return }
+    // Zestaw lokalny pokrywa całe niebo: brak pliku znaczy, że kafelków jeszcze nie wygenerowano, więc bez buforowania.
+    if (!jpeg) { res.writeHead(404, { 'Cache-Control': HIPS_SETS[tile.set].url ? 'public, max-age=86400' : 'no-store' }).end(); return }
     // Wydanie danych się nie zmienia; nowe wydanie dostanie nowy zestaw (np. dr0_3), więc długi czas buforowania.
     res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Content-Length': jpeg.length, 'Cache-Control': 'public, max-age=2592000' })
     res.end(req.method === 'HEAD' ? undefined : jpeg)
