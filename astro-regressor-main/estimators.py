@@ -39,7 +39,7 @@ from scipy.stats import gaussian_kde
 from sklearn.cluster import HDBSCAN, KMeans
 from sklearn.decomposition import PCA
 
-__all__ = ["GALAXY_OTYPES", "MAX_GROUP_VT_KMS", "evaluate_knn_abstention", "fetch_all_catalogs", "fit_extinction_breakpoint", "fmt_val", "gaia_zeropoint_mas", "gaussian_kl_bits", "helio_to_cmb_z", "is_extended_target", "kde_peaks", "load_multicatalog_dataset", "lookup_literature_distance", "predict_knn_subspace", "predict_xd_gmm", "prepare_regression_state", "resolve_name", "run_progressive_ablation", "synthesize_region_distance", "synthesize_target_distance", "upmask_membership", "upmask_spatial_stat", "xd_posterior"]
+__all__ = ["GALAXY_OTYPES", "MAX_GROUP_VT_KMS", "evaluate_knn_abstention", "fetch_all_catalogs", "fit_extinction_breakpoint", "fmt_val", "gaia_zeropoint_mas", "gaussian_kl_bits", "has_foreground_cluster_in_target", "helio_to_cmb_z", "is_extended_target", "kde_peaks", "load_multicatalog_dataset", "lookup_literature_distance", "predict_knn_subspace", "predict_xd_gmm", "prepare_regression_state", "resolve_name", "run_progressive_ablation", "synthesize_region_distance", "synthesize_target_distance", "upmask_membership", "upmask_spatial_stat", "xd_posterior"]
 MAX_GROUP_VT_KMS = 5.0
 GALAXY_OTYPES = {"G", "Galaxy", "GiG", "GiP", "GiC", "BiC", "IG", "PaG", "SBG", "SyG", "Sy1", "Sy2", "Seyfert", "Seyfert1", "Seyfert2", "AGN", "LIN", "LINER", "QSO", "EmG", "EmissionG", "H2G", "LSB", "LSB_G", "bCG", "rG", "GinPair", "GinGroup", "GinCl", "PartofG", "BClG", "BlueCompG", "StarburstG", "RadioG", "HIIG", "GroupG", "GrG", "CGG", "ClG", "PairG", "IGroupG", "G?", "AG?"}
 
@@ -240,6 +240,29 @@ def _synthesize_region_distance(df: pd.DataFrame, cone_deg: float, use_5d: bool 
     n_corr = int(members["zp_applied"].sum()) if use_zp_corr and "zp_applied" in members else 0
     return {"mode": "region_kde", "method": f"{cluster_mode.upper() if use_5d else 'KDE'} + {'Parallax MLE' if use_hier_plx else 'Median'} ({len(members)}/{len(sub)} members; ZP applied {n_corr}/{len(members)})", "distance_pc": distance, "lo_pc": lo_pc, "hi_pc": hi_pc, **({"sigma_vt_kms": float(sigma_vt)} if np.isfinite(sigma_vt) else {})}, members
 
+def has_foreground_cluster_in_target(members: pd.DataFrame, ra_deg: float, dec_deg: float, r_on_deg: float | None, cone_deg: float, distance_pc: float | None = None, max_vt_kms: float = 15.0) -> bool:
+    """Require spatial concentration inside r_on and coherent kinematics to override a galaxy ellipse."""
+    mem = members[members["membership_probability"] >= 0.5] if "membership_probability" in members.columns else members
+    r_inner = min(max(float(r_on_deg or 0.03), 0.02), 0.7 * cone_deg)
+    if len(mem) < 8 or r_inner >= 0.85 * cone_deg or not {"ra", "dec", "pmra", "pmdec"}.issubset(mem.columns):
+        return False
+    sep_deg = SkyCoord(mem["ra"].to_numpy(dtype=float) * u.deg, mem["dec"].to_numpy(dtype=float) * u.deg).separation(SkyCoord(ra_deg * u.deg, dec_deg * u.deg)).deg
+    n_in, n_out = int((sep_deg <= r_inner).sum()), int((sep_deg > r_inner).sum())
+    dens_in = n_in / (r_inner ** 2)
+    dens_out = max(n_out, 0.5) / max(cone_deg ** 2 - r_inner ** 2, 1e-6)
+    pmra_m, pmdec_m = mem["pmra"].to_numpy(dtype=float), mem["pmdec"].to_numpy(dtype=float)
+    ok_pm = np.isfinite(pmra_m) & np.isfinite(pmdec_m)
+    if ok_pm.sum() < 3:
+        return False
+    pm_disp = float(np.hypot(np.std(pmra_m[ok_pm]), np.std(pmdec_m[ok_pm])))
+    if distance_pc is not None and np.isfinite(distance_pc) and distance_pc > 0:
+        mad = lambda x: 1.4826 * float(np.median(np.abs(x - np.median(x))))
+        sigma_vt = 4.74 * float(np.hypot(mad(pmra_m[ok_pm]), mad(pmdec_m[ok_pm]))) / np.sqrt(2) * float(distance_pc) / 1000.0
+        kin_ok = (pm_disp <= 3.0) and np.isfinite(sigma_vt) and (sigma_vt <= max_vt_kms)
+    else:
+        kin_ok = pm_disp <= 1.5
+    return bool(n_in >= 8 and (dens_in / dens_out) >= 5.0 and kin_ok)
+
 def _synthesize_galaxy_distance(ra: float, dec: float, sdss_spec: pd.DataFrame | None, cf4: pd.DataFrame | None, point_radius_arcsec: float, use_cmb_z: bool = True, min_cz_cmb_kms: float = 0.0) -> dict | None:
     target_sc = SkyCoord(ra * u.deg, dec * u.deg)
     sdss_df = sdss_spec if sdss_spec is not None else pd.DataFrame()
@@ -311,6 +334,11 @@ def synthesize_target_distance(meta: dict, df: pd.DataFrame, tables: dict[str, p
                         host_info = {"status": "host", "host_name": g_name, "host_ra": g_ra, "host_dec": g_dec, "host_maj_arcmin": g_maj, "confirmed": False, "match_kind": "ellipse"}
                         break
         if host_info and host_info.get("status") == "host":
+            if not bool(host_info.get("confirmed", False)) and obj_type in {"OpenCluster", "OpC", "Cl*", "GlC", "GlobCluster", "Cluster*"} and len(df) > 0:
+                cand_res, cand_mem = synthesize_region_distance(df, cone_deg, prefer_nearest=prefer_nearest)
+                max_vt = 45.0 if obj_type in {"GlC", "GlobCluster"} else 15.0
+                if cand_res["mode"] != "abstain" and not str(cand_res.get("method", "")).startswith("Gaia DR3 Fallback Median") and has_foreground_cluster_in_target(cand_mem, ra, dec, meta.get("radius_deg"), cone_deg, distance_pc=cand_res.get("distance_pc"), max_vt_kms=max_vt):
+                    return cand_res, None, cand_mem
             host_ra, host_dec = float(host_info["host_ra"]), float(host_info["host_dec"])
             host_cf4 = tables.get("host_cosmicflows4", cf4)
             host_sdss = tables.get("host_sdss_spec", sdss_spec)

@@ -238,7 +238,7 @@ def query_simbad_extragalactic_host(ra: float, dec: float, r_on_deg: float = 0.0
         "LEFT JOIN h_link AS h3 ON h3.child = p2.oid LEFT JOIN basic AS p3 ON p3.oid = h3.parent "
         "LEFT JOIN h_link AS h4 ON h4.child = p3.oid LEFT JOIN basic AS p4 ON p4.oid = h4.parent "
     )
-    max_sep = max(0.25, float(r_on_deg or 0.02) * 2.0)
+    max_sep = max(0.5, float(r_on_deg or 0.02) * 3.0)
     match_deg = min(max(float(r_on_deg or 0.02), 15.0 / 3600.0), 60.0 / 3600.0)
     if candidate_ids:
         id_list = ", ".join("'" + cid.replace("'", "''") + "'" for cid in candidate_ids if cid)
@@ -273,9 +273,10 @@ def find_extragalactic_host(ra: float, dec: float, r_on_deg: float = 0.02, candi
     galaxies, objects, has_full_catalog = _local_catalog(catalog_path)
     near_galaxies = []
     for g_name, g_ra, g_dec, g_maj, g_min, g_pa in galaxies:
-        if abs(dec - g_dec) > (g_maj / 120.0) * 1.6:
+        u_limit = 3.0 if (g_name in ("LMC", "SMC") or g_maj >= 150.0) else 1.5
+        if abs(dec - g_dec) > (g_maj / 120.0) * (u_limit + 0.1):
             continue
-        if (u_val := galaxy_ellipse_norm_r(ra, dec, g_ra, g_dec, g_maj, g_min, g_pa)) <= 1.5:
+        if (u_val := galaxy_ellipse_norm_r(ra, dec, g_ra, g_dec, g_maj, g_min, g_pa)) <= u_limit:
             near_galaxies.append((u_val, g_name, g_ra, g_dec, g_maj))
     if not near_galaxies and (has_full_catalog or not check_simbad_ellipses):
         return None
@@ -284,13 +285,17 @@ def find_extragalactic_host(ra: float, dec: float, r_on_deg: float = 0.02, candi
     for raw_name in candidate_names or ():
         if (sid := _simbad_ident(str(raw_name))) and sid not in candidate_ids:
             candidate_ids.append(sid)
-    for cid, al_list, obj_ra, obj_dec, _ in objects:
-        if abs(dec - obj_dec) <= 0.03 and _ang_sep_deg(ra, dec, obj_ra, obj_dec) <= 0.025:
-            for raw_id in (cid, *al_list):
-                if (sid := _simbad_ident(raw_id)) and sid not in candidate_ids:
-                    candidate_ids.append(sid)
-                    if len(candidate_ids) >= 12:
-                        break
+    matched_objs = []
+    for cid, al_list, obj_ra, obj_dec, obj_rad in objects:
+        cand_tol = max(0.05, float(r_on_deg or 0.02) * 1.2, obj_rad)
+        if abs(dec - obj_dec) <= cand_tol + 0.01 and (sep := _ang_sep_deg(ra, dec, obj_ra, obj_dec)) <= cand_tol:
+            matched_objs.append((sep, cid, al_list))
+    for _, cid, al_list in sorted(matched_objs, key=lambda x: x[0]):
+        for raw_id in (cid, *al_list):
+            if (sid := _simbad_ident(raw_id)) and sid not in candidate_ids:
+                candidate_ids.append(sid)
+                if len(candidate_ids) >= 12:
+                    break
         if len(candidate_ids) >= 12:
             break
     simbad = query_simbad_extragalactic_host(ra, dec, r_on_deg, candidate_ids=candidate_ids, check_simbad_ellipses=(check_simbad_ellipses and not has_full_catalog))
@@ -298,6 +303,10 @@ def find_extragalactic_host(ra: float, dec: float, r_on_deg: float = 0.02, candi
         return None
     if simbad["status"] == "host":
         h_name = clean_host_name(simbad["host_name"])
+        if simbad.get("match_kind") == "otype" and inside and (simbad.get("host_otype") in SUBGALACTIC_OTYPES or h_name != inside[0][1]):
+            _, enc_name, enc_ra, enc_dec, enc_maj = inside[0]
+            simbad.update({"host_name": enc_name, "host_ra": enc_ra, "host_dec": enc_dec, "host_maj_arcmin": enc_maj})
+            h_name = enc_name
         matched = next((item for item in near_galaxies if item[1] == h_name or _ang_sep_deg(simbad["host_ra"], simbad["host_dec"], item[2], item[3]) <= 0.15), None)
         if matched is not None:
             simbad["host_maj_arcmin"] = matched[4]
