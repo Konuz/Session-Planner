@@ -177,6 +177,8 @@ export class ObservatoryScene {
   private badges: GroupBadge[] = []
   private fans = new Map<GroupBadge, LabelFan>()
   private hovered: string | null = null
+  /** Obiekt, którego podpis odsuwa się na pierścień; przy otwartym wachlarzu zamrożony (skład grup bez zmian). */
+  private ringLabelId: string | null = null
   private earthLabel: HTMLDivElement
   /** t0: czas pierwszej klatki lotu z requestAnimationFrame (nie performance.now() z chwili kliknięcia, wcześniejszej lub późniejszej). */
   private flight: { offset: [THREE.Vector3Tuple, THREE.Vector3Tuple]; target: [THREE.Vector3, THREE.Vector3]; t0: number | null; resolve?: () => void } | null = null
@@ -575,8 +577,14 @@ export class ObservatoryScene {
     return this.spriteScreenScale(sprite) * this.camera.projectionMatrix.elements[5] * viewHeight / 4
   }
 
-  private ringOuterRadiusPx(viewHeight = this.renderer.domElement.clientHeight): number {
-    return this.ring.scale.x * this.camera.projectionMatrix.elements[5] * viewHeight / 4 * RING_OUTER_RATIO
+  /** Skala pierścienia wokół karty obiektu (karta przy obiekcie po dolocie, inaczej najmniejszy pierścień). */
+  private ringScaleFor(card: THREE.Sprite | undefined): number {
+    const cardAtRing = !!card && card.visible && this.arrival >= 1
+    return Math.max(RING_BASE, cardAtRing ? this.spriteScreenScale(card) * RING_CARD_RATIO : 0)
+  }
+
+  private ringOuterRadiusPx(scale: number, viewHeight = this.renderer.domElement.clientHeight): number {
+    return scale * this.camera.projectionMatrix.elements[5] * viewHeight / 4 * RING_OUTER_RATIO
   }
 
   /** Dopasowuje rozmiar pierścienia zaznaczenia do widocznej karty wycinka i chowa miniaturę, gdy karta ją pokrywa. */
@@ -590,7 +598,7 @@ export class ObservatoryScene {
     const card = selected ? this.cards.get(selected.id) : undefined
     const cardAtRing = !!card && card.visible && this.arrival >= 1
     const cardScale = cardAtRing ? this.spriteScreenScale(card) : 0
-    this.ring.scale.setScalar(Math.max(RING_BASE, cardScale * RING_CARD_RATIO))
+    this.ring.scale.setScalar(this.ringScaleFor(card))
 
     const wantPreview = !!selected && !!card?.material.map && (this.hovered !== null || isGalactic(selected))
     const cardCoversPreview = cardAtRing && cardScale >= RING_BASE * RING_PREVIEW_RATIO
@@ -849,7 +857,10 @@ export class ObservatoryScene {
     }
     const shown: { item: ObservatoryItem; el: HTMLDivElement; x: number; y: number }[] = []
     const boxes: LabelBox[] = []
-    const marked = this.hovered ?? this.selected
+    // Odstęp na pierścień zaznaczenia liczony z karty zaznaczonego obiektu, nie z pierścienia (ten chodzi też za ramieniem
+    // wachlarza pod kursorem). Przy otwartym wachlarzu bez zmian: wskazanie i wybór ramienia zmieniały skład grup
+    // podpisów, a z nim klucz plakietki, i wachlarz się zamykał. Po zamknięciu wachlarza podpisy dochodzą do zaznaczenia.
+    if (!this.fans.size) this.ringLabelId = this.selected
     for (const item of this.items) {
       const el = this.itemLabels.get(item.id)
       const isSelected = item.id === this.selected
@@ -871,7 +882,7 @@ export class ObservatoryScene {
       const cy = (1 - v.y) / 2 * height
       const cardAtCenter = card.visible && (!byMarker || this.arrival >= 1)
       const cardRadiusPx = cardAtCenter ? this.screenRadius(card, height) : 0
-      const ringRadiusPx = this.ring.visible && item.id === marked ? this.ringOuterRadiusPx(height) : 0
+      const ringRadiusPx = item.id === this.ringLabelId && this.fade.photo > 0 ? this.ringOuterRadiusPx(this.ringScaleFor(card), height) : 0
       const outerRadiusPx = Math.max(cardRadiusPx, ringRadiusPx)
       const placed = placeCutoutLabel({
         cx,
