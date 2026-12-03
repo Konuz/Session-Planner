@@ -226,7 +226,7 @@ def resolve_host_distance(host, cone):
 
 def run(ra, dec, radius, app_type):
     from catalogs import find_extragalactic_host
-    from estimators import synthesize_target_distance
+    from estimators import has_foreground_cluster_in_target, synthesize_target_distance
 
     galaxy = app_type in ("G", "GG")
     r_on = min(max(radius, 0.015), 0.45)
@@ -234,6 +234,7 @@ def run(ra, dec, radius, app_type):
     name = f"POS {ra:.5f} {dec:+.5f}"
     meta = {"ra": ra, "dec": dec, "object_type": OTYPES[app_type], "canonical_name": name, "input_name": name, "is_extended": not galaxy,
             "radius_deg": r_on, "opacity_class": None, "v_lsr_kms": None, "ppv_components": 1}
+    host = None
     if galaxy:
         import pandas as pd
 
@@ -245,7 +246,7 @@ def run(ra, dec, radius, app_type):
         import pandas as pd
 
         host = find_extragalactic_host(ra, dec, r_on, catalog_path=CATALOG_JSON)
-        if host is not None:
+        if host is not None and (host.get("confirmed") or app_type not in ("OC", "GC")):
             return resolve_host_distance(host, cone)
         df, tables = fetch_stellar_cone(ra, dec, cone), {"extragalactic_host": pd.DataFrame()}
         if app_type == "GC" and len(df) > 0 and "parallax" in df.columns:
@@ -255,6 +256,14 @@ def run(ra, dec, radius, app_type):
     mode, method = primary.get("mode"), str(primary.get("method", ""))
     d, lo, hi = clean_num(primary.get("distance_pc")), clean_num(primary.get("lo_pc")), clean_num(primary.get("hi_pc"))
     base = {"cone_deg": round(cone, 3), "stars": int(len(df)), "regressor_method": method}
+    if host is not None:
+        n_mem = int((members["membership_probability"] >= 0.5).sum()) if "membership_probability" in members else len(members)
+        svt = clean_num(primary.get("sigma_vt_kms"))
+        gc_ok = app_type != "GC" or (d is not None and d >= 1800.0 and n_mem >= 20 and svt is not None and svt <= 45.0 and lo is not None and hi is not None and (hi - lo) / (2.0 * d) <= 0.25)
+        bounds_ok = lo is not None and hi is not None and d is not None and 0.0 < lo <= d <= hi
+        max_vt = 45.0 if app_type == "GC" else 15.0
+        if not (mode == "region_kde" and not method.startswith("Gaia DR3 Fallback Median") and bounds_ok and gc_ok and has_foreground_cluster_in_target(members, ra, dec, r_on, cone, distance_pc=d, max_vt_kms=max_vt)):
+            return resolve_host_distance(host, cone)
     if app_type == "GG" and (mode == "abstain" or (tables.get("cosmicflows4") is not None and len(tables["cosmicflows4"]) > 1)):
         gg = group_extragalactic_fallback(tables, ra, dec, r_on)
         if gg is not None:
