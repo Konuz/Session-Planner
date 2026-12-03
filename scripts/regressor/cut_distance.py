@@ -11,6 +11,7 @@ import argparse, contextlib, json, math, os, sys
 from io import StringIO
 
 ROOT = os.environ.get("REGRESSOR_DIR") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "astro-regressor-main")
+CATALOG_JSON = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "public", "data", "catalog.json")
 sys.path.insert(0, os.path.abspath(ROOT))
 
 # Typ aplikacji → typ obiektu regresora. Mgławice ciemne, planetarne, pozostałości po supernowych i „inne” pomijamy:
@@ -25,9 +26,6 @@ GAIA_ARCHIVES = (
 STELLAR_COLUMNS = ("source_id", "ra", "dec", "parallax", "parallax_error", "pmra", "pmdec",
                    "phot_g_mean_mag", "astrometric_params_solved", "pseudocolour")
 CALIBRATION_COLUMNS = ("source_id", "ecl_lat", "nu_eff_used_in_astrometry")
-VIZIER_TAP = "https://tapvizier.cds.unistra.fr/TAPVizieR/tap/sync"
-VIZIER_MIRRORS = ("https://vizier.cds.unistra.fr/viz-bin/asu-tsv", "https://vizier.cfa.harvard.edu/viz-bin/asu-tsv",
-                  "https://vizier.idia.ac.za/viz-bin/asu-tsv")
 CF4_COLUMNS = ("PGC", "ra", "dec", "v_cmb_kms", "dm_cf4", "e_dm")
 
 
@@ -93,60 +91,16 @@ def fetch_stellar_cone(ra, dec, cone):
 
 
 def fetch_sdss_spectra(ra, dec, cone):
-    import astropy.units as u
-    import pandas as pd
-    from astropy.coordinates import SkyCoord
-    from astroquery.sdss import SDSS
+    from catalogs import fetch_sdss_spec_cone
 
-    table = SDSS.query_region(SkyCoord(ra=ra * u.deg, dec=dec * u.deg), radius=min(cone * 60.0, 2.9) * u.arcmin,
-                              specobj_fields=["ra", "dec", "z", "zErr", "class"])
-    if table is None or len(table) == 0:
-        return pd.DataFrame(columns=["ra", "dec", "z", "zErr", "class"])
-    frame = table.to_pandas()
-    if not {"ra", "dec", "z", "zErr"}.issubset(frame.columns):
-        raise ValueError("Niepełna odpowiedź SDSS")
-    return frame
+    return fetch_sdss_spec_cone(ra, dec, cone)
 
 
 def fetch_cf4(ra, dec, cone):
-    """Cosmicflows-4 w stożku: TAP VizieR, a gdy zawiedzie, lustra asu-tsv (jak q_vizier w catalogs.py)."""
-    import pandas as pd
-    import requests
+    """Cosmicflows-4 w stożku: wspólna ścieżka z catalogs.py (TAP VizieR + lustra asu-tsv)."""
+    from catalogs import fetch_cf4_cone
 
-    query = (f"SELECT TOP 50 PGC, RAJ2000 AS ra, DEJ2000 AS dec, DM AS dm_cf4, e_DM AS e_dm, Vcmb AS v_cmb_kms "
-             f"FROM \"J/ApJ/944/94/table2\" WHERE 1=CONTAINS(POINT('ICRS', RAJ2000, DEJ2000), CIRCLE('ICRS', {ra}, {dec}, {cone}))")
-    try:
-        response = requests.post(VIZIER_TAP, data={"REQUEST": "doQuery", "LANG": "ADQL", "FORMAT": "csv", "QUERY": query}, timeout=6)
-        response.raise_for_status()
-        if not response.text.lstrip().startswith("<"):
-            table = pd.read_csv(StringIO(response.text))
-            if {"ra", "dec", "dm_cf4", "e_dm"}.issubset(table.columns):
-                return table
-    except (requests.RequestException, ValueError):
-        pass
-    error = None
-    for mirror in VIZIER_MIRRORS:
-        try:
-            response = requests.get(mirror, params={"-source": "J/ApJ/944/94/table2", "-c": f"{ra} {dec}", "-c.rd": f"{cone}",
-                                                    "-out": "PGC,RAJ2000,DEJ2000,Vcmb,DM,e_DM", "-out.max": "50"}, timeout=8)
-            response.raise_for_status()
-            if response.text.lstrip().startswith("<"):
-                raise ValueError("Niepełna odpowiedź VizieR")
-            lines = [line for line in response.text.splitlines() if line.strip() and not line.startswith("#")]
-            if len(lines) < 4:
-                # Pusty stożek: VizieR podaje opis tabeli bez wierszy. Krótka odpowiedź bez opisu to awaria lustra; jako
-                # pusta tabela stałaby się trwałą odmową w pamięci podręcznej serwera.
-                if "#Name: J/ApJ/944/94/table2" not in response.text:
-                    raise ValueError("Niepełna odpowiedź VizieR")
-                return pd.DataFrame(columns=CF4_COLUMNS)
-            rows = [line for line in lines[3:] if not set(line.strip()) <= {"-", "\t", " "}]
-            raw = pd.read_csv(StringIO("\n".join([lines[0], *rows])), sep="\t", skipinitialspace=True)
-            number = lambda column: pd.to_numeric(raw[column], errors="coerce")
-            return pd.DataFrame({"PGC": number("PGC"), "ra": number("RAJ2000"), "dec": number("DEJ2000"), "v_cmb_kms": number("Vcmb"),
-                                 "dm_cf4": number("DM"), "e_dm": number("e_DM")}).dropna(subset=["ra", "dec", "dm_cf4"])
-        except (requests.RequestException, ValueError, KeyError) as mirror_error:
-            error = mirror_error
-    raise error
+    return fetch_cf4_cone(ra, dec, cone)
 
 
 def fetch_galaxy_tables(ra, dec, cone):
@@ -239,7 +193,39 @@ def group_extragalactic_fallback(tables, ra, dec, r_on):
     return None
 
 
+def resolve_host_distance(host, cone):
+    from estimators import _synthesize_galaxy_distance
+
+    host_name = host["host_name"]
+    host_ra, host_dec = float(host["host_ra"]), float(host["host_dec"])
+    host_maj = float(host.get("host_maj_arcmin") or 6.0)
+    host_cone = min(max(host_maj / 120.0, 0.15), 0.45)
+    match_arcsec = max(1.0 / 60.0, min(host_maj / 240.0, 0.08)) * 3600.0
+    base = {"cone_deg": round(cone, 3), "stars": 0}
+
+    cf4 = fetch_cf4(host_ra, host_dec, host_cone)
+    if (res := _synthesize_galaxy_distance(host_ra, host_dec, None, cf4, match_arcsec, min_cz_cmb_kms=3000.0)) is not None:
+        d_pc, lo_pc, hi_pc = clean_num(res.get("distance_pc")), clean_num(res.get("lo_pc")), clean_num(res.get("hi_pc"))
+        bounds_ok = (lo_pc is None and hi_pc is None) or (lo_pc is not None and hi_pc is not None and d_pc is not None and 0.0 < lo_pc <= d_pc <= hi_pc)
+        unc_ok = lo_pc is None or (d_pc is not None and (hi_pc - lo_pc) / (2.0 * d_pc) <= 0.5)
+        if bounds_ok and unc_ok:
+            return {**base, "regressor_method": f"Extragalactic Host Galaxy {host_name}: Cosmicflows-4 (DM={res['dm_cf4']:.3f})",
+                    "status": "ok", "kind": "host", "host": host_name,
+                    "distance_pc": d_pc, "lo_pc": lo_pc, "hi_pc": hi_pc}
+
+    sdss = fetch_sdss_spectra(host_ra, host_dec, min(host_cone, 0.05))
+    if (res := _synthesize_galaxy_distance(host_ra, host_dec, sdss, None, min(match_arcsec, 15.0), min_cz_cmb_kms=3000.0)) is not None and finite(res.get("z_helio")):
+        z_helio = float(res["z_helio"])
+        return {**base, "regressor_method": f"Extragalactic Host Galaxy {host_name}: SDSS DR17 Redshift (z_helio={z_helio:.5f})",
+                "status": "ok", "kind": "host", "host": host_name, "z_helio": z_helio,
+                "host_ra": round(host_ra, 5), "host_dec": round(host_dec, 5)}
+
+    return {**base, "regressor_method": f"ABSTAIN (EXTRAGALACTIC_HOST: {host_name})",
+            "status": "abstain", "reason": "EXTRAGALACTIC_HOST", "host": host_name}
+
+
 def run(ra, dec, radius, app_type):
+    from catalogs import find_extragalactic_host
     from estimators import synthesize_target_distance
 
     galaxy = app_type in ("G", "GG")
@@ -256,7 +242,12 @@ def run(ra, dec, radius, app_type):
             return {"status": "error", "message": "; ".join(failed)}
         df = pd.DataFrame()
     else:
-        df, tables = fetch_stellar_cone(ra, dec, cone), {}
+        import pandas as pd
+
+        host = find_extragalactic_host(ra, dec, r_on, catalog_path=CATALOG_JSON)
+        if host is not None:
+            return resolve_host_distance(host, cone)
+        df, tables = fetch_stellar_cone(ra, dec, cone), {"extragalactic_host": pd.DataFrame()}
         if app_type == "GC" and len(df) > 0 and "parallax" in df.columns:
             df = df[df["parallax"] < 0.8]
     point_radius_arcsec = min(max(r_on * 3600.0, 90.0), 900.0) if app_type == "GG" else 15.0
