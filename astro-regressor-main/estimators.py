@@ -204,6 +204,7 @@ def _synthesize_region_distance(df: pd.DataFrame, cone_deg: float, use_5d: bool 
         return _abstain(reason, f"ABSTAIN ({cluster_mode.upper()}: {reason})"), members
     mem_d = members["r_med_photogeo"].to_numpy(dtype=float)
     distance = float(np.median(mem_d))
+    lo_pc, hi_pc = float(np.percentile(mem_d, 16)), float(np.percentile(mem_d, 84))
     if use_hier_plx:
         plx, errors = members[plx_col].to_numpy(dtype=float), members["parallax_error"].to_numpy(dtype=float)
         if (valid := np.isfinite(plx) & np.isfinite(errors) & (errors > 0)).sum() < 3:
@@ -212,15 +213,30 @@ def _synthesize_region_distance(df: pd.DataFrame, cone_deg: float, use_5d: bool 
         result = minimize(lambda p: 0.5 * np.sum(np.log(2 * np.pi * (v := errors ** 2 + np.exp(2 * p[1]))) + (plx - 1000 / p[0]) ** 2 / v), [distance, np.log(0.05)], method="L-BFGS-B", bounds=[(10, 10000), (-12, 5)])
         if not result.success:
             raise ValueError(f"Parallax fit failed: {result.message}")
-        distance = float(result.x[0])
-    sigma_vt = None
-    if max_vt_kms is not None:
-        mad = lambda x: 1.4826 * float(np.median(np.abs(x - np.median(x))))
-        sigma_vt = 4.74 * float(np.hypot(mad(members["pmra"].to_numpy(dtype=float)), mad(members["pmdec"].to_numpy(dtype=float)))) / np.sqrt(2) * distance / 1000.0
-        if not np.isfinite(sigma_vt) or sigma_vt > max_vt_kms:
-            return _abstain("FIELD_POPULATION_KINEMATICS", f"ABSTAIN (FIELD_POPULATION_KINEMATICS: sigma_vt={sigma_vt:.1f} km/s)", sigma_vt_kms=sigma_vt), members
+        distance, sig_int = float(result.x[0]), float(np.exp(result.x[1]))
+        plx_0 = 1000.0 / distance
+        w = 1.0 / (errors ** 2 + sig_int ** 2)
+        plx_free = float(np.sum(w * plx) / np.sum(w))
+        s2 = max(1.0, float(np.sum(w * (plx - plx_0) ** 2)) / max(1, len(plx) - 1))
+        sig_sys = float(np.hypot(0.015, 0.01 * plx_0))
+        sig_plx = float(np.sqrt(s2 / float(np.sum(w)) + sig_int ** 2 + sig_sys ** 2))
+        if distance >= 9990.0 or not np.isfinite(sig_plx) or plx_free <= 0.1001 or plx_free - sig_plx <= 0.05 or plx_0 - sig_plx <= 0.05:
+            return _abstain("INCONSISTENT_INTERVAL", "ABSTAIN (INCONSISTENT_INTERVAL: unconstrained parallax MLE)"), members
+        lo_pc = float(1000.0 / (plx_0 + sig_plx))
+        hi_pc = float(1000.0 / (plx_0 - sig_plx))
+    if not (np.isfinite(lo_pc) and np.isfinite(hi_pc) and 0.0 < lo_pc <= distance <= hi_pc):
+        return _abstain("INCONSISTENT_INTERVAL"), members
+    sigma_vt = np.nan
+    if {"pmra", "pmdec"}.issubset(members.columns):
+        pmra_m, pmdec_m = members["pmra"].to_numpy(dtype=float), members["pmdec"].to_numpy(dtype=float)
+        ok_pm = np.isfinite(pmra_m) & np.isfinite(pmdec_m)
+        if ok_pm.sum() >= 3:
+            mad = lambda x: 1.4826 * float(np.median(np.abs(x - np.median(x))))
+            sigma_vt = 4.74 * float(np.hypot(mad(pmra_m[ok_pm]), mad(pmdec_m[ok_pm]))) / np.sqrt(2) * distance / 1000.0
+    if max_vt_kms is not None and (not np.isfinite(sigma_vt) or sigma_vt > max_vt_kms):
+        return _abstain("FIELD_POPULATION_KINEMATICS", f"ABSTAIN (FIELD_POPULATION_KINEMATICS: sigma_vt={sigma_vt:.1f} km/s)", sigma_vt_kms=sigma_vt), members
     n_corr = int(members["zp_applied"].sum()) if use_zp_corr and "zp_applied" in members else 0
-    return {"mode": "region_kde", "method": f"{cluster_mode.upper() if use_5d else 'KDE'} + {'Parallax MLE' if use_hier_plx else 'Median'} ({len(members)}/{len(sub)} members; ZP applied {n_corr}/{len(members)})", "distance_pc": distance, "lo_pc": float(np.percentile(mem_d, 16)), "hi_pc": float(np.percentile(mem_d, 84)), **({"sigma_vt_kms": sigma_vt} if sigma_vt is not None else {})}, members
+    return {"mode": "region_kde", "method": f"{cluster_mode.upper() if use_5d else 'KDE'} + {'Parallax MLE' if use_hier_plx else 'Median'} ({len(members)}/{len(sub)} members; ZP applied {n_corr}/{len(members)})", "distance_pc": distance, "lo_pc": lo_pc, "hi_pc": hi_pc, **({"sigma_vt_kms": float(sigma_vt)} if np.isfinite(sigma_vt) else {})}, members
 
 def synthesize_target_distance(meta: dict, df: pd.DataFrame, tables: dict[str, pd.DataFrame], cone_deg: float, point_radius_arcsec: float = 15.0, use_cmb_z: bool = True, use_registry: bool = True, prefer_nearest: bool = False) -> tuple[dict, pd.Series | None, pd.DataFrame]:
     ra, dec, obj_type, canon, inp_name = meta["ra"], meta["dec"], meta["object_type"], meta.get("canonical_name", ""), meta.get("input_name", meta.get("canonical_name", ""))
@@ -248,9 +264,18 @@ def synthesize_target_distance(meta: dict, df: pd.DataFrame, tables: dict[str, p
         cf4_tag = f", CF4={cf4_hit['d_cf4_mpc']:.1f} Mpc [DM={cf4_hit['dm_cf4']:.2f}]" if cf4_hit else ""
         primary = {"mode": "extragalactic", "method": f"SDSS DR17 Redshift (z_helio={z_helio:.5f}, z_CMB={z_cmb:.5f} ± {z_err:.5f}, Planck18{cf4_tag})", "distance_pc": d_comov * 1e6, "lo_pc": d_comov * 1e6 * max(0.95, 1.0 - z_err / max(z_eff, 1e-5)), "hi_pc": d_comov * 1e6 * (1.0 + z_err / max(z_eff, 1e-5)), "d_comov_mpc": d_comov, "d_lum_mpc": d_lum, "d_ang_mpc": d_ang, "z": z_eff, "t_lookback_gyr": float(cosmo.lookback_time(z_eff).to_value(u.Gyr)), "d_cf4_mpc": cf4_hit["d_cf4_mpc"] if cf4_hit else np.nan}
     if is_galaxy and cf4_hit is not None:
-        dm, error = cf4_hit["dm_cf4"], (float(e) if pd.notna(e := cf4_hit.get("e_dm", np.nan)) and e >= 0 else np.nan)
-        primary = primary or {c: np.nan for c in ("d_comov_mpc", "d_lum_mpc", "d_ang_mpc", "z", "t_lookback_gyr")}
-        primary.update({"mode": "extragalactic", "method": f"Cosmicflows-4 matched distance modulus (DM={dm:.3f}); Planck18 redshift cross-check when available", "distance_kind": "distance_modulus", "distance_pc": cf4_hit["d_cf4_mpc"] * 1e6, "lo_pc": float(10 ** ((dm - error + 5) / 5)), "hi_pc": float(10 ** ((dm + error + 5) / 5)), "d_cf4_mpc": cf4_hit["d_cf4_mpc"], "dm_cf4": dm, "cf4_provenance": "VizieR:J/ApJ/944/94/table2"})
+        dm, raw_e = float(cf4_hit["dm_cf4"]), cf4_hit.get("e_dm", np.nan)
+        d_cf4_pc = float(10.0 ** ((dm - 25.0) / 5.0)) * 1e6
+        cf4_hit["d_cf4_mpc"] = d_cf4_pc / 1e6
+        if pd.notna(raw_e) and float(raw_e) >= 0.0:
+            e_val = float(raw_e)
+            lo_c = d_cf4_pc if e_val == 0.0 else min(d_cf4_pc, float((10.0 ** ((dm - e_val - 25.0) / 5.0)) * 1e6))
+            hi_c = d_cf4_pc if e_val == 0.0 else max(d_cf4_pc, float((10.0 ** ((dm + e_val - 25.0) / 5.0)) * 1e6))
+        else:
+            lo_c, hi_c = np.nan, np.nan
+        if primary is None or np.isnan(lo_c) or ((hi_c - lo_c) / (2.0 * d_cf4_pc) <= 0.5):
+            primary = primary or {c: np.nan for c in ("d_comov_mpc", "d_lum_mpc", "d_ang_mpc", "z", "t_lookback_gyr")}
+            primary.update({"mode": "extragalactic", "method": f"Cosmicflows-4 matched distance modulus (DM={dm:.3f}); Planck18 redshift cross-check when available", "distance_kind": "distance_modulus", "distance_pc": d_cf4_pc, "lo_pc": lo_c, "hi_pc": hi_c, "d_cf4_mpc": cf4_hit["d_cf4_mpc"], "dm_cf4": dm, "cf4_provenance": "VizieR:J/ApJ/944/94/table2"})
     if primary is None and is_galaxy:
         primary = _abstain("NO_MATCHED_EXTRAGALACTIC_DISTANCE")
     if primary is None and not is_extended:
