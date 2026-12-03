@@ -21,6 +21,7 @@ import {
   type Vec3,
 } from '../lib/astro'
 import { catalogOf, DEFAULT_ANNOTATION_COLORS, displayName, skyGroupOf, skyShown, TYPE_INFO, type DSO, type ObjectType } from '../lib/catalog'
+import { loadBoundaries, type BoundaryLine } from '../lib/constellationBoundaries'
 import { FREE_ROAM_LABEL, isField } from '../lib/fieldTarget'
 import { fmtNum, fmtTime } from '../lib/format'
 import { frameCorners, gnomonicInverse } from '../lib/framing'
@@ -46,6 +47,7 @@ import {
   artLevel,
   brighter,
   createStarGL,
+  drawConstellationBoundaries,
   drawEquatorialGrid,
   drawGridLabels,
   drawGround,
@@ -96,6 +98,7 @@ export function SkyDome({ playing = false }: Props) {
   const [sky, setSky] = useState<SkyData | null>(null)
   const [milkyWay, setMilkyWay] = useState<MilkyWay | null>(null)
   const [outlines, setOutlines] = useState<Outline[] | null>(null)
+  const [boundaries, setBoundaries] = useState<BoundaryLine[] | null>(null)
   const [size, setSize] = useState({ w: 800, h: 600 })
   const [view, setView] = useState<View>(FULL_DOME)
   // Przeciąganie i kółko zmieniają widok najwyżej raz na klatkę: każda zmiana stanu to pełne przerysowanie
@@ -186,8 +189,8 @@ export function SkyDome({ playing = false }: Props) {
   const selected = useTarget()
   const horizon = useStore((s) => s.horizon)
   const showGridLabels = useStore((s) => s.showDecLabels)
-  const showEqGrid = useStore((s) => s.showEqGrid)
   const showLines = useStore((s) => s.showLines)
+  const showBoundaries = useStore((s) => s.showBoundaries)
   const showTracks = useStore((s) => s.showTracks)
   const showArt = useStore((s) => s.showArt)
   const showOutlines = useStore((s) => s.showOutlines)
@@ -220,6 +223,10 @@ export function SkyDome({ playing = false }: Props) {
   useEffect(() => {
     if (showOutlines && !outlines) loadOutlines().then(setOutlines).catch((e) => console.error('Kopuła: kontury mgławic', e))
   }, [showOutlines, outlines])
+
+  useEffect(() => {
+    if (showBoundaries && !boundaries) loadBoundaries().then(setBoundaries).catch((e) => console.error('Kopuła: granice gwiazdozbiorów', e))
+  }, [showBoundaries, boundaries])
 
   useLayoutEffect(() => {
     const el = stageRef.current
@@ -521,9 +528,9 @@ export function SkyDome({ playing = false }: Props) {
         }
       }
     }
-    // Siatka RA/Dec: warstwa w każdym widoku, a w widoku biegunowym zamiast siatki wysokości.
+    // Siatka RA/Dec tylko w widoku biegunowym, zamiast siatki wysokości.
     const gridStart = perfNow()
-    const eqLabels = isPolarDome || showEqGrid ? drawEquatorialGrid(uctx, proj, size) : null
+    const eqLabels = isPolarDome ? drawEquatorialGrid(uctx, proj, size) : null
     if (eqLabels) measureSince('dome:eqGrid', gridStart)
     if (eqLabels) drawPoleMarker(uctx, proj, site.latDeg)
     // Południk (N–zenit–S) przerywaną linią.
@@ -533,6 +540,9 @@ export function SkyDome({ playing = false }: Props) {
     polyline(uctx, Array.from({ length: 91 }, (_, i) => (i * 2 <= 90 ? toScreenHor(i * 2, 180) : toScreenHor(180 - i * 2, 0))), size)
     uctx.stroke()
     uctx.setLineDash([])
+
+    // Granice gwiazdozbiorów pod liniami; granica gwiazdozbioru wybranego obiektu w kolorze akcentu.
+    if (boundaries && showBoundaries) drawConstellationBoundaries(uctx, proj, size, boundaries, selected?.con || null)
 
     // Linie gwiazdozbiorów.
     if (sky && showLines) {

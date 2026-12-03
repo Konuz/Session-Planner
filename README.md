@@ -274,12 +274,13 @@ Catalog and 3D Observatory distances come from a **SIMBAD**-cross-checked chain 
 
 ### 3. Stars, Constellations, Artwork, and the Milky Way
 
-`public/data/sky.json`, `public/data/constellations3d.json`, `public/data/milkyway.png`, `public/data/art/*.webp`, and `src/lib/constellations.ts` draw from:
+`public/data/sky.json`, `public/data/boundaries.json`, `public/data/constellations3d.json`, `public/data/milkyway.png`, `public/data/art/*.webp`, and `src/lib/constellations.ts` draw from:
 
 | Asset | Source / Authors | License |
 | :--- | :--- | :--- |
 | **Background stars to mag 6.5, star names, constellation label positions, Milky Way isophotes** (`stars.6.json`, `starnames.json`, `constellations.json`, `mw.json`) | **d3-celestial** — Olaf Frohn ([github.com/ofrohn/d3-celestial](https://github.com/ofrohn/d3-celestial)) | **3-Clause BSD License** (`BSD-3-Clause`) |
 | **Modern constellation stick figures and definitions** (`skycultures/modern/index.json`) | **Stellarium** (`modern` skyculture) ([github.com/Stellarium/stellarium](https://github.com/Stellarium/stellarium)) | **CC BY-SA 4.0** |
+| **IAU constellation boundaries** (`public/data/boundaries.json`; `edges` of `skycultures/modern/index.json`) | Boundaries defined by **E. Delporte** (IAU, 1930) in the B1875.0 equinox; edge list `edges_18.txt` by **Patrick Barbier** ([pbarbier.com/constellations/boundaries.html](https://pbarbier.com/constellations/boundaries.html), compiled from Delporte’s *Délimitation scientifique des constellations*) as distributed in the **Stellarium** `modern` skyculture | **CC BY-SA 4.0** *(modified: arcs densified in B1875 and precessed to J2000 with astronomy-engine)* |
 | **Constellation figure artwork** (`public/data/art/<IAU>.webp`, converted to monochrome alpha-channel outlines) | **Stellarium** (`skycultures/modern/*.png`, Johan Meuris) | **Free Art License (FAL 1.3)** |
 | **Polish IAU constellation names** (`src/lib/constellations.ts`) | Canonical 88 IAU constellation names in Polish | **CC0 1.0** (factual astronomical nomenclature) |
 | **3D constellation line star positions and parallaxes** (`I/239/hip_main`) | **Hipparcos Catalogue** (ESA, 1997) via **CDS VizieR** | Public **ESA / CDS VizieR** data |

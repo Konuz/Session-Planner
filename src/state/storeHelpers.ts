@@ -156,8 +156,8 @@ export interface State {
   sortBy: 'best' | 'alt' | 'hours' | 'mag' | 'size' | 'name'
   minVisibleMinutes: number | 'night'
   showDecLabels: boolean
-  showEqGrid: boolean
   showLines: boolean
+  showBoundaries: boolean
   showTracks: boolean
   showArt: boolean
   showOutlines: boolean
@@ -231,7 +231,7 @@ export interface State {
   setOutlinesOpacity(value: number): void
   setSkyLook(look: SkyLook): void
   setThumbSource(source: ThumbSource): void
-  toggle(key: 'showDecLabels' | 'showEqGrid' | 'showLines' | 'showTracks' | 'showArt' | 'showOutlines' | 'showOwnPhotos' | 'showEllipses' | 'showObjectMarkers' | 'showLabels' | 'showAnnotations' | 'show3DAnnotations' | 'showGalaxyRegions' | 'showGalaxyLines'): void
+  toggle(key: 'showDecLabels' | 'showLines' | 'showBoundaries' | 'showTracks' | 'showArt' | 'showOutlines' | 'showOwnPhotos' | 'showEllipses' | 'showObjectMarkers' | 'showLabels' | 'showAnnotations' | 'show3DAnnotations' | 'showGalaxyRegions' | 'showGalaxyLines'): void
 }
 
 export function sanitizeEquipment(raw: unknown, fallback: Equipment = DEFAULT_EQUIPMENT): Equipment {

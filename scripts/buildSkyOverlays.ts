@@ -1,6 +1,8 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import sharp from 'sharp'
+import { precessionMatrix, transpose } from '../src/lib/astro.ts'
+import { B1875_MS, densifyEdge, parseBoundaryEdges, rotateRaDec, type BoundariesFile } from '../src/lib/constellationBoundaries.ts'
 import { CONSTELLATION_PL } from '../src/lib/constellations.ts'
 
 const STELLARIUM_REV = '7161aebe7f2ecbdb0a66b7a489076d36e52851a8'
@@ -34,6 +36,9 @@ export async function buildSky({ outDir, cached, cachedBinary, vizier }: SkyBuil
   }
   const modern = JSON.parse(await cached('st-modern-index.json', `${ST}/skycultures/modern/index.json`)) as {
     constellations: StellariumConstellation[]
+    edges_type: string
+    edges_epoch: string
+    edges: string[]
   }
 
   const byHip = new Map<number, [number, number, number]>()
@@ -141,6 +146,18 @@ export async function buildSky({ outDir, cached, cachedBinary, vizier }: SkyBuil
   writeFileSync(join(outDir, 'sky.json'), JSON.stringify({ v: 1, stars: starRows, constellations }))
   const noPl = constellations.filter((c) => c.pl === c.la).map((c) => c.abbr)
   console.log(`sky: ${starRows.length} gwiazd, ${constellations.length} gwiazdozbiorów, ${constellations.filter((c) => c.art).length} ilustracji; nazwa PL = łacińska: ${noPl.join(' ')}`)
+
+  // Granice IAU: krawędzie B1875 zagęszczone w B1875 i obrócone do J2000 (precesja jak w astronomy-engine `Constellation`).
+  if (modern.edges_type !== 'iau' || modern.edges_epoch !== 'B1875') throw new Error(`Granice: nieoczekiwany typ ${modern.edges_type} ${modern.edges_epoch}`)
+  const toJ2000 = transpose(precessionMatrix(B1875_MS))
+  const edges = parseBoundaryEdges(modern.edges, constellations.map((c) => c.abbr))
+  const boundaries: BoundariesFile = {
+    v: 1,
+    source: 'Granice IAU (Delporte 1930), krawędzie B1875 P. Barbiera z Stellarium modern (CC BY-SA 4.0); zagęszczone i przeliczone do J2000',
+    edges: edges.map((e) => ({ c: e.cons, p: densifyEdge(e).flatMap(([ra, dec]) => rotateRaDec(toJ2000, ra, dec).map((v) => r(v, 3))) })),
+  }
+  writeFileSync(join(outDir, 'boundaries.json'), JSON.stringify(boundaries))
+  console.log(`granice: ${edges.length} krawędzi, ${boundaries.edges.reduce((n, e) => n + e.p.length / 2, 0)} punktów`)
 }
 
 const ONGC_TAG = 'v20260501'

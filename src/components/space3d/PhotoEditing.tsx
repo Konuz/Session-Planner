@@ -117,6 +117,13 @@ export function PhotoCutEditor({ session, regressorJobs }: { session: PhotoSessi
     }
     return Array.from(groups)
   }, [cuts])
+  // Cały katalog naraz: zmienia tylko obiekty z ustaloną odległością (pozostałe i tak nie trafiają do 3D).
+  const setGroupEnabled = (group: PhotoCut[], enabled: boolean) => {
+    const current = session.getCurrentProject()
+    if (!current) return
+    const ids = new Set(group.filter(hasDistance).map((c) => c.id))
+    session.change({ ...current, cuts: current.cuts.map((c) => ids.has(c.id) ? { ...c, enabled } : c) })
+  }
   const [distances, setDistances] = useState<{ key: string; data: PhotoDistances } | null>(null)
   const [distanceRetry, setDistanceRetry] = useState(0)
   const active = project?.cuts.find((c) => c.id === activeId)
@@ -157,15 +164,24 @@ export function PhotoCutEditor({ session, regressorJobs }: { session: PhotoSessi
       {catalogSearch?.retryable && <button type="button" className="button small" onClick={retryCatalogObjects}>Ponów pobieranie katalogów</button>}
     </div>}
     <div className="photo-object-list">
-      {cutsByCatalog.map(([id, group]) => (
-        <details key={`${project.id}:${id}`} className="photo-object-group" open>
-          <summary>{id === 'M' ? 'Messier' : PHOTO_CATALOG_LABELS[id as PhotoCatalogKind] ?? EXTRA_CATALOGS.find((item) => item.id === id)?.label ?? id} <span className="dim">{group.length}</span></summary>
+      {cutsByCatalog.map(([id, group]) => {
+        const label = id === 'M' ? 'Messier' : PHOTO_CATALOG_LABELS[id as PhotoCatalogKind] ?? EXTRA_CATALOGS.find((item) => item.id === id)?.label ?? id
+        const eligible = group.filter(hasDistance)
+        const shown = eligible.filter((c) => c.enabled).length
+        return <details key={`${project.id}:${id}`} className="photo-object-group" open>
+          <summary>
+            <input type="checkbox" aria-label={`Pokaż cały katalog ${label}`} checked={eligible.length > 0 && shown === eligible.length} disabled={!eligible.length}
+              ref={(el) => { if (el) el.indeterminate = shown > 0 && shown < eligible.length }}
+              title={eligible.length ? `Pokaż w 3D wszystkie obiekty z ustaloną odległością (${eligible.length})` : 'Żaden obiekt z tego katalogu nie ma ustalonej odległości'}
+              onChange={(e) => setGroupEnabled(group, e.target.checked)} />
+            {label} <span className="dim">{group.length}</span>
+          </summary>
           {group.map((c) => <div key={c.id} className={`photo-object-row${activeId === c.id ? ' active' : ''}`}>
             <input type="checkbox" aria-label={`Pokaż ${c.id}`} checked={c.enabled && hasDistance(c)} disabled={!hasDistance(c)} title={hasDistance(c) ? undefined : regressorNotice(c, regressorJobs?.get(c.id)) ?? 'Bez ustalonej odległości: obiekt nie trafia do 3D'} onChange={(e) => updateCut(c.id, { enabled: e.target.checked })} />
             <button onClick={() => setActiveId(c.id)}><span style={{ color: colors[c.type] ?? DEFAULT_ANNOTATION_COLORS[c.type] }}>{c.id}</span><small>{c.catalogMatch?.kind === 'QSO' ? 'Kwazar' : c.catalogMatch?.kind === 'ACO' ? 'Gromada gal.' : TYPE_INFO[c.type].short}</small></button>
           </div>)}
         </details>
-      ))}
+      })}
     </div>
     {project.cuts.length === 0 && (project.catalogObjects || !project.astrometry.wcs) && <p>Brak obiektów katalogowych w tym kadrze.</p>}
     {active && <div className="photo-fields">

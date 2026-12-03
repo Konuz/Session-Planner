@@ -7,6 +7,8 @@
 // - docs/odleglosci/tozsamosc.json: rozbieżności tożsamości z SIMBAD (pozycje, aliasy, typy) do przeglądu,
 // - sky.json: gwiazdy do ok. 6,5 mag (d3-celestial, BSD) z numerami HIP, linie i nazwy gwiazdozbiorów
 //   (Stellarium modern, CC BY-SA 4.0; polskie nazwy IAU CC0),
+// - boundaries.json: granice gwiazdozbiorów IAU (Delporte 1930): krawędzie B1875 P. Barbiera z Stellarium modern
+//   (CC BY-SA 4.0), zagęszczone w B1875 i przeliczone do J2000 (src/lib/constellationBoundaries.ts),
 // - constellations3d.json: linie Stellarium z odległościami gwiazd z paralaks Hipparcosa (CDS I/239),
 // - art/<IAU>.webp: ilustracje gwiazdozbiorów (Stellarium, Free Art License) jako biały rysunek z kanałem alfa,
 // - outlines.json: kontury mgławic (OpenNGC outlines, CC BY-SA 4.0).

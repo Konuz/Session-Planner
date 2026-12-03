@@ -60,6 +60,7 @@
   --t-cluster: #ffd03b;
   --t-snr: #f88f05;
   --pin: #22c55e; /* green-500: pinezka celu jak na mapie nieba konuzastro.pl */
+  --sky-boundary: rgba(176, 156, 255, 0.4); /* granice gwiazdozbiorów na kopule */
   --mono: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace;
   --sans: 'Inter', sans-serif;
   --display: 'Exo 2', sans-serif;
@@ -662,6 +663,8 @@ input[type='checkbox']:checked::after {
 .photo-object-list > .photo-object-group { margin: 0; color: inherit; font-size: inherit; }
 .photo-object-group > summary { padding: 6px 0; color: var(--accent); font: 11px var(--mono); cursor: pointer; border-bottom: 1px solid var(--border); }
 .photo-object-group > summary > span { float: right; }
+.photo-object-group > summary > input { margin: 0 6px 0 4px; vertical-align: middle; cursor: pointer; }
+.photo-object-group > summary > input:disabled { cursor: default; }
 .photo-object-row { display: flex; align-items: center; gap: 7px; border-bottom: 1px solid var(--border); }
 .photo-object-row.active { background: var(--accent-faint); }
 .photo-object-list button { background: none; border: 0; text-align: left; cursor: pointer; flex: 1; min-width: 0; padding: 5px 0; display: flex; justify-content: space-between; gap: 5px; }

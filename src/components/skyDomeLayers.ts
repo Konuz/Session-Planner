@@ -1,4 +1,5 @@
 import { DEG, mulVec, unitVector, type Mat3, type Vec3 } from '../lib/astro'
+import type { BoundaryLine } from '../lib/constellationBoundaries'
 import { horizonAltitude, type HorizonPoint } from '../lib/horizon'
 import type { Projector } from '../lib/projection'
 import { equatorialGrid } from '../lib/skyGrid'
@@ -242,6 +243,53 @@ export function drawEquatorialGrid(ctx: CanvasRenderingContext2D, proj: Projecto
     ctx.stroke()
   }
   return labels
+}
+
+/** Kolory granic z tokenów `:root`, odczytane przy pierwszym rysowaniu. */
+let boundaryColors: { line: string; selected: string } | null = null
+
+/**
+ * Granice gwiazdozbiorów IAU (J2000, zagęszczone) przerywaną linią, granica gwiazdozbioru `selectedCon` ciągłą linią
+ * w kolorze akcentu. Rzut jak w drawEquatorialGrid; pod horyzontem zakrywa je ziemia nakładki, jak linie gwiazdozbiorów.
+ */
+export function drawConstellationBoundaries(ctx: CanvasRenderingContext2D, proj: Projector, size: { w: number; h: number }, lines: BoundaryLine[], selectedCon: string | null) {
+  if (!boundaryColors) {
+    const css = getComputedStyle(document.documentElement)
+    boundaryColors = {
+      line: css.getPropertyValue('--sky-boundary').trim() || 'rgba(176, 156, 255, 0.4)',
+      selected: css.getPropertyValue('--accent').trim() || '#00e0ff',
+    }
+  }
+  const m = proj.eqToView
+  const s2 = 2 * proj.scale, { cx, cy } = proj
+  const maxJump = Math.max(size.w, size.h) * 0.6
+  ctx.save()
+  for (const highlighted of selectedCon ? [false, true] : [false]) {
+    ctx.strokeStyle = highlighted ? boundaryColors.selected : boundaryColors.line
+    ctx.globalAlpha = highlighted ? 0.6 : 1
+    ctx.lineWidth = highlighted ? 1.3 : 1
+    ctx.setLineDash(highlighted ? [] : [4, 4])
+    ctx.beginPath()
+    for (const { cons, xyz } of lines) {
+      if ((cons[0] === selectedCon || cons[1] === selectedCon) !== highlighted) continue
+      let px = NaN, py = NaN
+      for (let i = 0; i < xyz.length; i += 3) {
+        const x = xyz[i], y = xyz[i + 1], z = xyz[i + 2]
+        const d = 1 + m[6] * x + m[7] * y + m[8] * z
+        let sx = NaN, sy = NaN
+        if (d >= 1e-3) {
+          sx = cx + (s2 * (m[0] * x + m[1] * y + m[2] * z)) / d
+          sy = cy - (s2 * (m[3] * x + m[4] * y + m[5] * z)) / d
+          if (!Number.isNaN(px) && Math.hypot(sx - px, sy - py) < maxJump) ctx.lineTo(sx, sy)
+          else ctx.moveTo(sx, sy)
+        }
+        px = sx
+        py = sy
+      }
+    }
+    ctx.stroke()
+  }
+  ctx.restore()
 }
 
 /**
