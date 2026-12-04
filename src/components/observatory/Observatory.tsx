@@ -57,14 +57,49 @@ interface DecodedPhoto {
   plane: ImageBitmap | null
 }
 
+/**
+ * Scena zachowana po zamknięciu okna w stanie zdjęcia. Ponowne otwarcie rozłożonego zdjęcia wpina ją z powrotem razem
+ * z pozą kamery, bez dekodowania obrazu, tekstur wycinków i kompilacji shaderów (te dawały ok. 0,5 s przestoju).
+ * Zwalniana po KEPT_MS, przy innym projekcie, przy montowaniu poza stanem zdjęcia i po utracie kontekstu WebGL.
+ */
+interface KeptScene { projectId: string; decoded: DecodedPhoto; scene: ObservatoryScene; dataKey: string; timer: number }
+let kept: KeptScene | null = null
+const KEPT_MS = 5 * 60_000
+
+function releaseKept() {
+  if (!kept) return
+  window.clearTimeout(kept.timer)
+  kept.scene.dispose()
+  kept.decoded.plane?.close()
+  kept = null
+}
+
+function keepScene(entry: Omit<KeptScene, 'timer'>) {
+  if (kept?.scene !== entry.scene) releaseKept()
+  else window.clearTimeout(kept.timer)
+  entry.scene.detach()
+  kept = { ...entry, timer: window.setTimeout(releaseKept, KEPT_MS) }
+}
+
+/** Zachowana scena dla tego montowania (bez zmian stanu: inicjalizator useState bywa wołany dwa razy). */
+function peekKept(project: PhotoProject, visible: boolean): KeptScene | null {
+  return kept && visible && kept.projectId === project.id && kept.decoded.src === project.image && !kept.scene.contextLost ? kept : null
+}
+
 export default function Observatory({ project, slots, stars, onRetryStars, diving, hidden, onScene }: Props) {
   const colors = useStore((s) => s.annotationColors)
   const hostRef = useRef<HTMLDivElement>(null)
   const sceneRef = useRef<ObservatoryScene | null>(null)
-  const [decoded, setDecoded] = useState<DecodedPhoto | null>(null)
+  const [reused] = useState(() => peekKept(project, !diving && !hidden))
+  const [decoded, setDecoded] = useState<DecodedPhoto | null>(reused?.decoded ?? null)
+  const decodedRef = useRef(decoded)
+  decodedRef.current = decoded
   const [progress, setProgress] = useState(1)
   const [playing, setPlaying] = useState(false)
-  const [view, setView] = useState<ObservatoryView>('structure')
+  // Widok z poprzedniego otwarcia; w nurkowaniu i ukryta scena zaczynają od „Struktury” (szew nurkowania).
+  const [view, setView] = useState<ObservatoryView>(() => diving || hidden ? 'structure' : useStore.getState().observatoryView)
+  const setStoredView = useStore((s) => s.setObservatoryView)
+  useEffect(() => { setStoredView(view) }, [view, setStoredView])
   const [category, setCategory] = useState<CategoryFilter>('all')
   const [range, setRange] = useState<[number, number] | null>(null)
   const [selected, setSelected] = useState<string | null>(null)
@@ -92,6 +127,7 @@ export default function Observatory({ project, slots, stars, onRetryStars, divin
   useEffect(() => {
     let live = true
     const src = project.image
+    if (decodedRef.current?.src === src) return
     setDecoded((prev) => (prev?.src === src ? prev : null))
     const img = new Image()
     img.src = src
@@ -105,24 +141,45 @@ export default function Observatory({ project, slots, stars, onRetryStars, divin
     })
     return () => { live = false }
   }, [project.image])
-  useEffect(() => () => decoded?.plane?.close(), [decoded])
+  // Obraz zachowanej sceny zamyka releaseKept().
+  useEffect(() => () => { if (kept?.decoded !== decoded) decoded?.plane?.close() }, [decoded])
 
   const idleRef = useRef(diving || hidden)
   idleRef.current = diving || hidden
   const onSceneRef = useRef(onScene)
   onSceneRef.current = onScene
-  useLayoutEffect(() => () => {
-    onSceneRef.current?.(null)
-    sceneRef.current?.dispose()
-    sceneRef.current = null
+  const dataKeyRef = useRef(reused?.dataKey ?? '')
+  useLayoutEffect(() => {
+    if (reused && kept?.scene === reused.scene && hostRef.current) {
+      window.clearTimeout(kept.timer)
+      kept = null
+      sceneRef.current = reused.scene
+      reused.scene.attach(hostRef.current, setSelected)
+      onSceneRef.current?.(reused.scene)
+    } else releaseKept()
+    return () => {
+      onSceneRef.current?.(null)
+      const scene = sceneRef.current
+      sceneRef.current = null
+      const photo = decodedRef.current
+      if (scene && photo && scene.settled && !scene.contextLost) keepScene({ projectId: project.id, decoded: photo, scene, dataKey: dataKeyRef.current })
+      else scene?.dispose()
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
-  const framedIdRef = useRef<string | null>(null)
+  // Zachowana scena ma już kadr i pozę kamery z poprzedniego otwarcia.
+  const framedIdRef = useRef<string | null>(reused ? project.id : null)
   useEffect(() => {
     if (!readyDecoded || !hostRef.current) return
-    sceneRef.current ??= new ObservatoryScene(hostRef.current, { reducedMotion: reducedMotion(), onSelect: setSelected, external: idleRef.current })
-    sceneRef.current.setData(readyDecoded.img, { width: project.width, height: project.height }, items, domain, readyDecoded.plane, colors)
+    // Te same dane co w scenie (zachowanej albo przy ponownym podaniu projektu): bez tekstur i kompilacji od nowa.
+    const dataKey = JSON.stringify([project.id, readyDecoded.src, project.width, project.height, colors, items])
+    if (!sceneRef.current || dataKey !== dataKeyRef.current) {
+      sceneRef.current ??= new ObservatoryScene(hostRef.current, { reducedMotion: reducedMotion(), onSelect: setSelected, external: idleRef.current })
+      sceneRef.current.setData(readyDecoded.img, { width: project.width, height: project.height }, items, domain, readyDecoded.plane, colors)
+      dataKeyRef.current = dataKey
+    }
     onSceneRef.current?.(sceneRef.current)
-  }, [readyDecoded, items, domain, project.width, project.height, colors])
+  }, [readyDecoded, items, domain, project.id, project.width, project.height, colors])
 
   useEffect(() => { sceneRef.current?.setProgress(progress) }, [progress, readyDecoded, items])
   useEffect(() => { sceneRef.current?.setVisible(new Set(visibleItems.map((item) => item.id))) }, [visibleItems, readyDecoded, colors])

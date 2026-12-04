@@ -262,12 +262,23 @@ function Space3DWindow({ session }: { session: PhotoSession }) {
   }
   // Scena 3D montowana po pierwszym malowaniu okna (rAF, potem zadanie po klatce): budowa sceny (punkty, kontekst WebGL,
   // shadery) nie opóźnia pojawienia się okna, a przelot startowy rusza z jej pierwszą klatką.
+  // Okno otwarte od razu w Obserwatorium: scena skali (ukryta do powrotu) dopiero w bezczynności po jego pierwszych
+  // klatkach, żeby jej budowa nie przypadła na pokazanie zdjęcia. Wyjście ze stanu zdjęcia montuje ją od razu.
   const [sceneMounted, setSceneMounted] = useState(false)
   useEffect(() => {
-    let timer = 0
-    const frame = requestAnimationFrame(() => { timer = window.setTimeout(() => setSceneMounted(true)) })
-    return () => { cancelAnimationFrame(frame); window.clearTimeout(timer) }
-  }, [])
+    let timer = 0, idle = 0
+    const mount = () => setSceneMounted(true)
+    const frame = requestAnimationFrame(() => {
+      if (!startUnfolded) timer = window.setTimeout(mount)
+      else idle = window.requestIdleCallback?.(mount, { timeout: 2000 }) ?? window.setTimeout(mount, 500)
+    })
+    return () => {
+      cancelAnimationFrame(frame)
+      window.clearTimeout(timer)
+      if (window.cancelIdleCallback) window.cancelIdleCallback(idle); else window.clearTimeout(idle)
+    }
+  }, [startUnfolded])
+  useEffect(() => { if (mode !== 'photo') setSceneMounted(true) }, [mode])
   const { setScale } = settings
   useEffect(() => {
     if (!pendingScale) return

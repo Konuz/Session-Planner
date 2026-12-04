@@ -129,6 +129,8 @@ export interface State {
   space3DOpen: boolean
   /** Zdjęcie rozłożone w 3D przy zamknięciu okna „Pozycja 3D”: następne otwarcie zaczyna od Obserwatorium. */
   space3DUnfolded: boolean
+  /** Widok kamery Obserwatorium (ponowne otwarcie rozłożonego zdjęcia). */
+  observatoryView: 'structure' | 'earth' | 'top' | 'side'
   location: Location
   savedLocations: Location[]
   weatherProvider: WeatherProviderId
@@ -186,6 +188,7 @@ export interface State {
   setCenterMode(mode: CenterMode): void
   setSpace3DOpen(open: boolean): void
   setSpace3DUnfolded(unfolded: boolean): void
+  setObservatoryView(view: State['observatoryView']): void
   setLocation(loc: Location): void
   saveLocation(loc: Location): void
   removeLocation(loc: Pick<Location, 'name' | 'latDeg' | 'lonDeg'> | string): void

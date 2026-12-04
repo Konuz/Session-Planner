@@ -47,6 +47,7 @@ export const useStore = create<State>()(
       centerMode: 'dome',
       space3DOpen: false,
       space3DUnfolded: false,
+      observatoryView: 'structure',
       location: HOME,
       savedLocations: [HOME],
       weatherProvider: DEFAULT_WEATHER_PROVIDER,
@@ -109,6 +110,7 @@ export const useStore = create<State>()(
       setCenterMode: (centerMode) => set({ centerMode }),
       setSpace3DOpen: (space3DOpen) => set({ space3DOpen }),
       setSpace3DUnfolded: (space3DUnfolded) => set({ space3DUnfolded }),
+      setObservatoryView: (observatoryView) => set({ observatoryView }),
       setLocation: (location) => set({ location, nightDate: nightDateOf(Date.now(), location.timeZone), timeMs: null }),
       saveLocation: (loc) => set((s) => {
         const key = `${loc.name}:${loc.latDeg.toFixed(4)}:${loc.lonDeg.toFixed(4)}`

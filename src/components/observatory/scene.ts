@@ -721,6 +721,38 @@ export class ObservatoryScene {
     }
   }
 
+  /** Odpięcie od zamykanego okna: pętla stoi, a kontekst WebGL, tekstury i skompilowane shadery zostają do attach(). */
+  detach() {
+    cancelAnimationFrame(this.raf)
+    this.closeFans()
+    this.keys.clear()
+    this.resizeObserver.disconnect()
+    this.renderer.domElement.remove()
+    this.labels.remove()
+  }
+
+  /** Wpięcie zachowanej sceny w nowe okno: klatka od razu (przeniesione płótno bez niej bywa puste), potem własna pętla. */
+  attach(host: HTMLElement, onSelect: (id: string | null) => void) {
+    this.host = host
+    this.options = { ...this.options, onSelect }
+    host.append(this.renderer.domElement, this.labels)
+    this.resizeObserver.observe(host)
+    this.resize()
+    this.layoutDirty = this.dirty = true
+    this.render()
+    this.lastTick = performance.now()
+    this.raf = requestAnimationFrame(this.loop)
+  }
+
+  /** Stan zdjęcia: własna pętla i sterowanie (tylko taką scenę warto zachować po zamknięciu okna). */
+  get settled(): boolean {
+    return !this.external && this.controls.enabled
+  }
+
+  get contextLost(): boolean {
+    return this.renderer.getContext().isContextLost()
+  }
+
   /** Liczba narysowanych klatek (pomiar renderowania na żądanie). */
   get frames(): number {
     return this.renderer.info.render.frame
