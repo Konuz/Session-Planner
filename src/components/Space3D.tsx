@@ -24,7 +24,13 @@ import {
 } from './space3d/galaxyModels'
 import { buildBackgroundPoints, drawBackgroundLabels, hitBackgroundLabel, sameMatrix, showTypes, type BackgroundLabelHit, type BackgroundPoints } from './space3d/backgroundOverlay'
 import { GALAXY_LEVELS, type ConstellationStar, type SpaceSettings } from './space3d/spaceSettings'
+import { beyondTexture, glyphSprite } from './space3d/markerGlyphs'
 import { createEarthAssets, createEarthMesh, EARTH_FRAME_MS, type EarthRig } from './space3d/earthModel'
+
+/** Grot obiektu spoza Drogi Mlecznej: tyle długości linii od Ziemi i taka wielkość (ułamek wysokości kadru) jak w photoGuide. */
+const BEYOND = 1.22
+const MARK_BEYOND = 0.034
+const MARK_PROJECTION_Y = 1 / Math.tan(THREE.MathUtils.degToRad(SPACE_FOV / 2))
 
 interface Props {
   settings: SpaceSettings
@@ -495,6 +501,8 @@ export default function Space3D({ settings, photo, onSelectObject, onPinClick, o
     let placed = false
     // Największy promień znacznika Ziemi: nie zasłania bliskiego obiektu.
     let earthCap = 0.35
+    // Grot obiektu spoza Drogi Mlecznej (jak w photoGuide): stały ułamek wysokości kadru niezależnie od pola widzenia.
+    let beyondSprite: THREE.Sprite | null = null
     const showObject = (object: DSO, ms: number, zoom = false) => {
       // Widok nieba gwiazdozbioru nie znika od razu: przelot (albo bez niego powrót soczewki) prowadzi go z powrotem do 3D.
       constellationReturn = null
@@ -510,6 +518,7 @@ export default function Space3D({ settings, photo, onSelectObject, onPinClick, o
           ;(line.material as THREE.Material).dispose()
         }
       }
+      beyondSprite = null
       current = object
       const dist = object.distLy ?? null
       // Obiekt dalszy niż zasięg skali Drogi Mlecznej pokazany jak bez odległości: tylko kierunek, bez oddalania kadru.
@@ -527,11 +536,13 @@ export default function Space3D({ settings, photo, onSelectObject, onPinClick, o
       if (placed) {
         const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints([sunPos, target]), new THREE.LineDashedMaterial({ color: 0x00e0ff, ...dashes, transparent: true, opacity: 0.8 }))
         line.computeLineDistances()
-        // Pion obiektu do płaszczyzny Galaktyki i linia w płaszczyźnie do Słońca: z przerywaną tworzą trójkąt,
-        // który w obu skalach pokazuje wysokość nad dyskiem i kierunek w jego płaszczyźnie.
-        const foot = new THREE.Vector3(target.x, sunPos.y, target.z)
-        const drop = new THREE.Line(new THREE.BufferGeometry().setFromPoints([target, foot, sunPos]), new THREE.LineBasicMaterial({ color: 0x00e0ff, transparent: true, opacity: tab === 'universe' ? 0.6 : 0.35 }))
-        objectGuide.add(line, drop,
+        objectGuide.add(line)
+        // We Wszechświecie lokalnym pion obiektu do płaszczyzny Galaktyki pokazuje wysokość nad nią; w Drodze Mlecznej tylko przerywana.
+        if (tab === 'universe') {
+          const foot = new THREE.Vector3(target.x, sunPos.y, target.z)
+          objectGuide.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([target, foot]), new THREE.LineBasicMaterial({ color: 0x00e0ff, transparent: true, opacity: 0.6 })))
+        }
+        objectGuide.add(
           label(object.id, '#00e0ff', target, 26),
           label(`Od Ziemi ≈ ${fmtDistance(dist)}`, '#00e0ff', target, 42),
         )
@@ -545,6 +556,16 @@ export default function Space3D({ settings, photo, onSelectObject, onPinClick, o
         const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints([sunPos, sunPos.clone().addScaledVector(dir, length)]), new THREE.LineDashedMaterial({ color: 0x00e0ff, ...dashes }))
         line.computeLineDistances()
         objectGuide.add(line)
+        if (!insideMilkyWay && tab === 'galaxy') {
+          // Obiekt poza Drogą Mleczną: słabsze przedłużenie linii i grot za nim, jak dla obiektów zdjęcia.
+          const end = sunPos.clone().addScaledVector(dir, length * BEYOND)
+          const beyond = new THREE.Line(new THREE.BufferGeometry().setFromPoints([sunPos.clone().addScaledVector(dir, length), end]),
+            new THREE.LineDashedMaterial({ color: 0x00e0ff, dashSize: 0.09 * k, gapSize: 0.25 * k, transparent: true, opacity: 0.45, depthWrite: false }))
+          beyond.computeLineDistances()
+          beyondSprite = glyphSprite(beyondTexture('#00e0ff'), MARK_BEYOND)
+          beyondSprite.position.copy(end)
+          objectGuide.add(beyond, beyondSprite)
+        }
       }
       textLayoutDirty.current = true
       sceneDirty.current = true
@@ -893,6 +914,7 @@ export default function Space3D({ settings, photo, onSelectObject, onPinClick, o
       if (sceneDirty.current || !sameMatrix(renderedCamera, camera.matrixWorld) || !sameMatrix(renderedProjection, camera.projectionMatrix)
         || canvas.width !== renderedWidth || canvas.height !== renderedHeight || objectGuide.visible !== renderedGuide
         || (earthSpinning && now - lastRender >= EARTH_FRAME_MS)) {
+        beyondSprite?.scale.setScalar(MARK_BEYOND * MARK_PROJECTION_Y / camera.projectionMatrix.elements[5])
         renderer.render(scene, camera)
         if (sceneStart !== null) {
           measureSince('space3d:scene→first-frame', sceneStart)
