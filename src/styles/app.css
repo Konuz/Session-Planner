@@ -1138,7 +1138,7 @@ input[type='checkbox']:indeterminate::after { content: ''; width: 8px; height: 2
   .space-stage:has(> .photo-tasks) :is(.obs-stage-title, .obs-fov) { top: 52px; }
   .space-stage:has(> .photo-tasks) .obs-error { top: 98px; }
 }
-/* Schowane zdjęcie: lewy górny róg zajmują przyciski „Rozłóż zdjęcie” i „Pokaż zdjęcie”, więc regresor schodzi na dół sceny
+/* Schowane zdjęcie: lewy górny róg zajmuje przycisk „Pokaż zdjęcie”, więc regresor schodzi na dół sceny
    (na telefonie przyciski są niżej, a pasek zostaje na górze). */
 @media (min-width: 651px) {
   .space-stage:has(.photo-restore) .photo-tasks { top: auto; bottom: 12px; }

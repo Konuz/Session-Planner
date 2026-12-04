@@ -1,5 +1,5 @@
 // Okno „Pozycja 3D” (ładowane leniwie z widoku Niebo): skale Droga Mleczna i Wszechświat lokalny oraz stan
-// Obserwatorium, do którego z obu skal prowadzi przejście „Rozłóż zdjęcie 3D” (i z którego wraca). Kopuła Nieba zostaje
+// Obserwatorium, do którego z obu skal prowadzi przejście „Pozycja w przestrzeni” (i z którego wraca). Kopuła Nieba zostaje
 // pod spodem bez zmian.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import { fmtDistance } from '../../lib/format'
@@ -12,7 +12,7 @@ import Observatory from '../observatory/Observatory'
 import type { ObservatoryScene } from '../observatory/scene'
 import Space3D, { type Space3DHandle } from '../Space3D'
 import { SpaceDive, restoreSpace } from './dive'
-import { PhotoCutEditor, PhotoFileInput, PhotoFlatView, PhotoImport, PhotoMenu, PhotoMessages, PhotoTasks } from './PhotoEditing'
+import { PhotoCutEditor, PhotoFileInput, PhotoFlatView, PhotoImport, PhotoLoadButton, PhotoMenu, PhotoMessages, PhotoTasks } from './PhotoEditing'
 import { usePhotoGuide } from './photoGuide'
 import { useCutDistances, useGaiaStars, usePhotoSession, useRegressor, type PhotoSession } from './photoSession'
 import { PhotoUnfold } from './PhotoUnfold'
@@ -365,8 +365,8 @@ function Space3DWindow({ session }: { session: PhotoSession }) {
   >
     <SpaceToolbar settings={pendingScale ? { ...settings, scale: pendingScale } : settings} onScale={chooseScale} photoState={showPhoto}
       onConstellationView={handle && mode === 'scale' && !editing ? handle.viewConstellation : undefined}
-      photoMenu={activePhoto && <PhotoMenu session={session} onUnfold={mode === 'scale' ? unfold : undefined} onEdit={editCuts} onPick={pickPhoto} onRetryStars={retry}
-        starsError={mode !== 'photo' && stars.status === 'error' ? stars.message ?? '' : undefined} />}>
+      photoMenu={activePhoto ? <PhotoMenu session={session} onUnfold={mode === 'scale' ? unfold : undefined} onEdit={editCuts} onPick={pickPhoto} onRetryStars={retry}
+        starsError={mode !== 'photo' && stars.status === 'error' ? stars.message ?? '' : undefined} /> : mode === 'scale' && <PhotoLoadButton session={session} inputRef={inputRef} />}>
       {showPhoto && <div ref={setToolbarSlot} className="space-toolbar-slot" />}
     </SpaceToolbar>
     <div ref={setStage} className="obs-stage space-stage">
@@ -381,7 +381,7 @@ function Space3DWindow({ session }: { session: PhotoSession }) {
       {activePhoto && <PhotoUnfold key={activePhoto.id} session={session} scale={settings.scale} visible={mode === 'scale'} guideRef={guideRef} />}
       <PhotoFileInput session={session} inputRef={inputRef} />
       {mode === 'scale' && <>
-        <PhotoImport session={session} inputRef={inputRef} showButton={!activePhoto} onActivate={activatePhoto} />
+        <PhotoImport session={session} showButton={!activePhoto} onActivate={activatePhoto} />
         <PhotoMessages session={session} />
         {editing && <PhotoFlatView session={session} />}
       </>}

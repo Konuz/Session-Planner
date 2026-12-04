@@ -19,11 +19,16 @@ export function PhotoFileInput({ session, inputRef }: { session: PhotoSession; i
   return <input ref={inputRef} type="file" hidden accept={ACCEPT} onChange={(e) => { const file = e.target.files?.[0]; if (file) session.upload(file); e.target.value = '' }} />
 }
 
-/** Przycisk wczytania w lewym górnym rogu sceny. */
-export function PhotoImport({ session, inputRef, showButton, onActivate }: { session: PhotoSession; inputRef: RefObject<HTMLInputElement | null>; showButton: boolean; onActivate?(): void }) {
+/** Przycisk wczytania w pasku narzędzi, zaraz za skalami (gdy zdjęcie nie jest pokazane). */
+export function PhotoLoadButton({ session, inputRef }: { session: PhotoSession; inputRef: RefObject<HTMLInputElement | null> }) {
+  return <button type="button" className="button small" title="Wczytaj zdjęcie z astrometrią" onClick={() => inputRef.current?.click()} disabled={session.busy}>Zdjęcie</button>
+}
+
+/** Lewy górny róg sceny: postęp rozwiązywania, powrót do schowanego zdjęcia i komunikat o Skyshocie. */
+export function PhotoImport({ session, showButton, onActivate }: { session: PhotoSession; showButton: boolean; onActivate?(): void }) {
   const { project, busy, ready } = session
   return <div className="photo-import">
-    {(showButton || busy) && <button className="button small" onClick={() => inputRef.current?.click()} disabled={busy}>{busy ? 'Rozwiązywanie zdjęcia…' : 'Rozłóż zdjęcie'}</button>}
+    {busy && <button className="button small" disabled>Rozwiązywanie zdjęcia…</button>}
     {showButton && !busy && project && onActivate && <button type="button" className="button small photo-restore" title={`Pokaż zdjęcie: ${project.name}`} onClick={onActivate}><span>Pokaż zdjęcie: {project.name}</span></button>}
     {busy && <button className="button small" onClick={session.cancelUpload}>Anuluj</button>}
     {!project && ready === false && <span className="photo-notice">Astrometria wymaga lokalnego Skyshota.</span>}
@@ -218,7 +223,7 @@ export function PhotoCutEditor({ session, regressorJobs }: { session: PhotoSessi
 }
 
 /** Lista „Zdjęcie” w pasku narzędzi zaraz za skalami, we wszystkich stanach okna. Bez `onUnfold` (stan zdjęcia i nurkowanie)
- *  nie ma pozycji „Rozłóż zdjęcie 3D”; `starsError` tylko tam, gdzie błędu gwiazd Gaia nie pokazuje Obserwatorium. */
+ *  nie ma pozycji „Pozycja w przestrzeni”; `starsError` tylko tam, gdzie błędu gwiazd Gaia nie pokazuje Obserwatorium. */
 export function PhotoMenu({ session, starsError, onUnfold, onEdit, onPick, onRetryStars, defaultOpen = false }: {
   session: PhotoSession; starsError?: string; onUnfold?(): void; onEdit(): void; onPick(): void; onRetryStars(): void; defaultOpen?: boolean
 }) {
@@ -231,8 +236,8 @@ export function PhotoMenu({ session, starsError, onUnfold, onEdit, onPick, onRet
   return <div className="photo-menu" ref={ref}>
     <button type="button" className={`button small${open ? ' active' : ''}`} aria-expanded={open} aria-haspopup="menu" onClick={() => setOpen(!open)}>Zdjęcie</button>
     {open && <div className="popover custom-select-list photo-menu-list" role="menu" aria-label="Zdjęcie">
-      {onUnfold && <button type="button" role="menuitem" title="Przejście do Obserwatorium: gwiazdy Gaia i obiekty w swoich odległościach" onClick={run(onUnfold)}>Rozłóż zdjęcie 3D</button>}
-      <button type="button" role="menuitemcheckbox" aria-checked={session.editing} className={session.editing ? 'on' : undefined} onClick={run(onEdit)}>Edytuj wycinki</button>
+      {onUnfold && <button type="button" role="menuitem" title="Przejście do Obserwatorium: gwiazdy Gaia i obiekty w swoich odległościach" onClick={run(onUnfold)}>Pozycja w przestrzeni</button>}
+      <button type="button" role="menuitemcheckbox" aria-checked={session.editing} className={session.editing ? 'on' : undefined} onClick={run(onEdit)}>Obiekty na zdjęciu</button>
       <button type="button" role="menuitem" disabled={session.busy} onClick={run(onPick)}>Zmień zdjęcie</button>
       <button type="button" role="menuitem" onClick={run(() => { session.setEditing(false); session.change(null) })}>Usuń</button>
       {starsError !== undefined && <button type="button" role="menuitem" className="photo-menu-error" title={starsError} onClick={run(onRetryStars)}>Gwiazdy Gaia: błąd · ponów</button>}

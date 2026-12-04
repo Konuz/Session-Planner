@@ -48,7 +48,7 @@ vi.mock('./photoSession', () => ({
 }))
 
 import Space3DModal, { scaleChoiceAction, shouldSkipDive } from './Space3DModal'
-import { PhotoCutEditor, PhotoFlatView, PhotoImport, PhotoMenu, PhotoTasks } from './PhotoEditing'
+import { PhotoCutEditor, PhotoFlatView, PhotoImport, PhotoLoadButton, PhotoMenu, PhotoTasks } from './PhotoEditing'
 
 it('nie pokazuje okna z tymczasową skalą, dopóki sesja nie odczyta zapisanego zdjęcia', () => {
   sessionState.restoring = true
@@ -84,18 +84,18 @@ it('lista zdjęcia w skali: rozłożenie, edycja, zmiana i usunięcie; błąd gw
   const session = { project, editing: true, busy: false } as PhotoSession
   const html = renderToString(createElement(PhotoMenu, { session, starsError: 'Przekroczony czas', onUnfold: vi.fn(), onEdit: vi.fn(), onPick: vi.fn(), onRetryStars: vi.fn(), defaultOpen: true })).replace(/<!-- -->/g, '')
   const items = [...html.matchAll(/role="menuitem(?:checkbox)?"[^>]*>([^<]+)</g)].map((m) => m[1])
-  expect(items).toEqual(['Rozłóż zdjęcie 3D', 'Edytuj wycinki', 'Zmień zdjęcie', 'Usuń', 'Gwiazdy Gaia: błąd · ponów'])
+  expect(items).toEqual(['Pozycja w przestrzeni', 'Obiekty na zdjęciu', 'Zmień zdjęcie', 'Usuń', 'Gwiazdy Gaia: błąd · ponów'])
   expect(html).toMatch(/role="menuitemcheckbox" aria-checked="true"/)
   expect(html).not.toContain('Zdjęcie testowe')
   expect(html).not.toContain('obiektów w 3D')
 })
 
-it('lista zdjęcia w Obserwatorium nie ma „Rozłóż zdjęcie 3D”', () => {
+it('lista zdjęcia w Obserwatorium nie ma „Pozycja w przestrzeni”', () => {
   const project = { id: 'p', name: 'Zdjęcie testowe', cuts: [] } as unknown as PhotoProject
   const session = { project, editing: false, busy: false } as PhotoSession
   const html = renderToString(createElement(PhotoMenu, { session, onEdit: vi.fn(), onPick: vi.fn(), onRetryStars: vi.fn(), defaultOpen: true })).replace(/<!-- -->/g, '')
   const items = [...html.matchAll(/role="menuitem(?:checkbox)?"[^>]*>([^<]+)</g)].map((m) => m[1])
-  expect(items).toEqual(['Edytuj wycinki', 'Zmień zdjęcie', 'Usuń'])
+  expect(items).toEqual(['Obiekty na zdjęciu', 'Zmień zdjęcie', 'Usuń'])
 })
 
 it('w Drodze Mlecznej również pokazuje okno obiektów zdjęcia (OBIEKTY ZDJĘCIA)', () => {
@@ -163,14 +163,13 @@ it('na zdjęciu w edycji zaznacza wszystkie obiekty rozwiązania, także bez odl
   }
 })
 
-it('po dezaktywacji wczytanego zdjęcia pokazuje w lewym górnym rogu „Rozłóż zdjęcie” i przycisk powrotu do zdjęcia', () => {
+it('po dezaktywacji wczytanego zdjęcia pokazuje w lewym górnym rogu tylko przycisk powrotu do zdjęcia', () => {
   const project: PhotoProject = {
     version: 3, id: 'ngc2174', name: 'NGC2174_3.png', image: 'ngc2174.png', width: 1000, height: 1000, createdAt: 0, stars: null,
     cuts: [], astrometry: { raDeg: 92.4, decDeg: 20.5, rmsPx: 1, matches: 20, edgeMatches: 5, edgeRmsPx: 1, totalMs: 1, wcs: null },
   }
   const hidden = renderToString(createElement(PhotoImport, {
     session: { project, busy: false, ready: true } as PhotoSession,
-    inputRef: { current: null },
     showButton: false,
     onActivate: vi.fn(),
   }))
@@ -179,13 +178,20 @@ it('po dezaktywacji wczytanego zdjęcia pokazuje w lewym górnym rogu „Rozłó
 
   const deactivated = renderToString(createElement(PhotoImport, {
     session: { project, busy: false, ready: true } as PhotoSession,
-    inputRef: { current: null },
     showButton: true,
     onActivate: vi.fn(),
   })).replace(/<!-- -->/g, '')
-  expect(deactivated).toContain('Rozłóż zdjęcie')
+  expect(deactivated).not.toContain('Rozłóż zdjęcie')
   expect(deactivated).toContain('Pokaż zdjęcie: NGC2174_3.png')
   expect(deactivated).not.toContain('Zmień zdjęcie')
+})
+
+it('przycisk wczytania zdjęcia w pasku nazywa się „Zdjęcie” i jest wyłączony przy rozwiązywaniu', () => {
+  const idle = renderToString(createElement(PhotoLoadButton, { session: { busy: false } as PhotoSession, inputRef: { current: null } }))
+  expect(idle).toContain('>Zdjęcie</button>')
+  expect(idle).not.toContain('disabled')
+  const busy = renderToString(createElement(PhotoLoadButton, { session: { busy: true } as PhotoSession, inputRef: { current: null } }))
+  expect(busy).toContain('disabled')
 })
 
 it('z rozłożonego zdjęcia nurkuje bezpośrednio do wybranej skali', () => {

@@ -33,7 +33,7 @@ function hasWebGL2(): boolean {
 }
 
 const MODES: { id: CenterMode; label: string }[] = [
-  { id: 'dome', label: 'Niebo' },
+  { id: 'dome', label: 'Mapa nieba' },
 ]
 
 /** Odtwarzanie przebiegu nocy na kopule (1 s ≈ 12 min). */
@@ -136,7 +136,7 @@ export function SkyView() {
                 {label}
               </button>
             ))}
-            <button className={`button small${space3DOpen ? ' active' : ''}`} data-space3d-opener disabled={freeRoam} title={freeRoam ? 'Pozycja 3D wymaga wybranego obiektu' : undefined} onPointerEnter={() => void loadSpace3D().catch(() => {})} onFocus={() => void loadSpace3D().catch(() => {})} onClick={() => setSpace3DOpen(true)}>Pozycja 3D</button>
+            <button className={`button small${space3DOpen ? ' active' : ''}`} data-space3d-opener disabled={freeRoam} title={freeRoam ? 'Mapa galaktyki wymaga wybranego obiektu' : undefined} onPointerEnter={() => void loadSpace3D().catch(() => {})} onFocus={() => void loadSpace3D().catch(() => {})} onClick={() => setSpace3DOpen(true)}>Mapa galaktyki</button>
             <PlaybackControls visible={mode === 'dome'} playing={playing} setPlaying={setPlaying} />
           </div>
         </section>

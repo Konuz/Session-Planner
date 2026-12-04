@@ -113,7 +113,7 @@ export function ObjectDetails({ onClose }: { onClose: () => void }) {
 
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', margin: '16px 0' }}>
             <button className="button primary" onClick={() => go('dome')}>Pokaż na niebie</button>
-            <button className="button" onClick={() => go('3d')}>Pozycja 3D</button>
+            <button className="button" onClick={() => go('3d')}>Mapa galaktyki</button>
             <button className="button" onClick={() => { addToPlan(o.i, o.id); onClose(); setTab('planner') }}>Do planu</button>
             <OwnPhotoActions key={photoKey} objectId={photoKey} />
             {astrobin?.key === o.i && (
