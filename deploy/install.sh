@@ -90,6 +90,16 @@ main() {
   if git rev-parse --abbrev-ref '@{u}' >/dev/null 2>&1; then
     local before
     before=$(git rev-parse HEAD)
+    git fetch
+    # Regresor na serwerze zapisuje wyniki pod tymi samymi nazwami co bufor w repozytorium
+    # (skrót wejścia). Nieśledzona kopia blokowałaby pull, a wersja z repozytorium ma ten sam wynik.
+    local cached
+    while IFS= read -r cached; do
+      if [[ -f $cached ]]; then
+        rm -- "$cached"
+        info "Usunięto lokalny wynik regresora zastępowany przez repozytorium: $cached"
+      fi
+    done < <(git diff --name-only --diff-filter=A HEAD '@{u}' -- scripts/.cache/regressor)
     git pull --ff-only
     # Nowa wersja skryptu działa od razu, nie dopiero przy następnym uruchomieniu.
     if [[ $(git rev-parse HEAD) != "$before" && -z ${TRACKER_REEXEC:-} ]]; then
