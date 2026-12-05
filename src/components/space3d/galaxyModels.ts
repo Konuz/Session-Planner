@@ -63,17 +63,6 @@ export function position(o: Pick<DSO, 'raDeg' | 'decDeg'>, distLy: number): THRE
 }
 
 /**
- * Punkty modeli Grupy Lokalnej są deterministyczne (stałe ziarno): bufory liczone raz na stronę, a kolejne sceny
- * (ponowne otwarcie okna) tworzą z nich tylko geometrię. Bufory nie są potem zmieniane.
- */
-const modelBuffers = new Map<string, { pos: Float32Array; col: Float32Array }>()
-function cachedBuffers(key: string, build: () => { pos: Float32Array; col: Float32Array }) {
-  let buffers = modelBuffers.get(key)
-  if (!buffers) modelBuffers.set(key, buffers = build())
-  return buffers
-}
-
-/**
  * Gęstość Drogi Mlecznej zależna od odległości kamery od jej centrum (j. sceny). Z daleka średnia gęstość dysku
  * (punkty na j.² widoku z góry) jest między modelami M31 (36 tys. punktów na 220 j.: ok. 0,9) i M33 (8,8 tys. na 50 j.:
  * ok. 4,5), czyli ok. 2; z bliska (do 150 j., kadry zakładki Droga Mleczna) punktów jest 7 razy więcej niż
@@ -87,36 +76,45 @@ const MILKY_WAY_START_POINTS = 85_000
 const MILKY_WAY_FAR = { distance: 1200, points: 16_000 }
 const MILKY_WAY_NEAR = { distance: 150, points: MILKY_WAY_MAX_POINTS }
 
-/** Bliskość kamery do Drogi Mlecznej: 0 z daleka (≥ 1200 j.), 1 z bliska (≤ 150 j.), liniowo w log. odległości. */
+/** Bliskość kamery do Drogi Mlecznej: 0 z daleka (≥ 1200 j.), 1 z bliska (≤ 150 j.), liniowo w log. odległości.
+ *  Dla galaktyk Grupy Lokalnej odległość w jednostkach modelu (odległość sceny / skala modelu, średnica jak Droga Mleczna). */
 export function milkyWayNearness(cameraDistance: number): number {
   return Math.min(1, Math.max(0, Math.log(MILKY_WAY_FAR.distance / cameraDistance) / Math.log(MILKY_WAY_FAR.distance / MILKY_WAY_NEAR.distance)))
 }
 
-export function milkyWayPointCount(cameraDistance: number): number {
+/** Liczba punktów galaktyki z bliskości kamery (0–1): od `far` z daleka do `max` z bliska. */
+export function galaxyPointCount(nearness: number, far: number, max: number): number {
   // Interpolacja w skali log. odległości i liczby punktów: przy przybliżaniu kółkiem gęstość rośnie płynnie.
-  return Math.round(MILKY_WAY_FAR.points * (MILKY_WAY_NEAR.points / MILKY_WAY_FAR.points) ** milkyWayNearness(cameraDistance))
+  return Math.round(far * (max / far) ** nearness)
+}
+
+export function milkyWayPointCount(cameraDistance: number): number {
+  return galaxyPointCount(milkyWayNearness(cameraDistance), MILKY_WAY_FAR.points, MILKY_WAY_NEAR.points)
+}
+
+/** Wygląd punktów galaktyki z bliskości kamery: z daleka 2,4 px i krycie 0,1, z bliska drobniejsze gwiazdy (2 px, 0,16). */
+export function galaxyPointLook(nearness: number): { size: number; opacity: number } {
+  return { size: THREE.MathUtils.lerp(2.4, 2, nearness), opacity: THREE.MathUtils.lerp(0.1, 0.16, nearness) }
 }
 
 /**
- * Wspólny bufor pełnej Drogi Mlecznej (wszystkie okna na stronie). Pełne 600 tys. punktów to ok. 0,5 s pracy, więc
- * powyżej MILKY_WAY_START_POINTS bufor jest dopisywany porcjami w wolnych chwilach przeglądarki; zamknięte okno
- * wstrzymuje dopisywanie, następne zaczyna od miejsca, w którym skończyło poprzednie.
+ * Bufor punktów dopisywany porcjami w wolnych chwilach przeglądarki, wspólny dla wszystkich okien na stronie: zamknięte
+ * okno (brak słuchaczy) wstrzymuje dopisywanie, następne zaczyna od miejsca, w którym skończyło poprzednie.
  */
-type MilkyWayFill = { pos: Float32Array; col: Float32Array; filled: number; grow(to: number): void; listeners: Set<(from: number, to: number) => void>; scheduled: boolean }
-let milkyWayFill: MilkyWayFill | null = null
+type PointFill = { pos: Float32Array; col: Float32Array; filled: number; max: number; grow(to: number): void; listeners: Set<(from: number, to: number) => void>; scheduled: boolean }
 
-function scheduleMilkyWayFill(fill: MilkyWayFill) {
-  if (fill.scheduled || fill.filled >= MILKY_WAY_MAX_POINTS || !fill.listeners.size) return
+function scheduleFill(fill: PointFill) {
+  if (fill.scheduled || fill.filled >= fill.max || !fill.listeners.size) return
   fill.scheduled = true
   const work = (deadline: { timeRemaining(): number }) => {
     fill.scheduled = false
     if (!fill.listeners.size) return
     const from = fill.filled
     // Porcje po 4000 punktów (ok. 3 ms) do końca wolnego czasu; przy przekroczonym limicie jedna porcja.
-    do fill.grow(Math.min(MILKY_WAY_MAX_POINTS, fill.filled + 4000))
-    while (fill.filled < MILKY_WAY_MAX_POINTS && deadline.timeRemaining() > 3)
+    do fill.grow(Math.min(fill.max, fill.filled + 4000))
+    while (fill.filled < fill.max && deadline.timeRemaining() > 3)
     for (const listener of fill.listeners) listener(from, fill.filled)
-    scheduleMilkyWayFill(fill)
+    scheduleFill(fill)
   }
   if (typeof requestIdleCallback === 'function') requestIdleCallback(work, { timeout: 500 })
   else setTimeout(() => {
@@ -125,6 +123,31 @@ function scheduleMilkyWayFill(fill: MilkyWayFill) {
     work({ timeRemaining: () => end - performance.now() })
   }, 16)
 }
+
+/** Geometria na dopisywanym buforze (sfera ograniczająca całego modelu, nie częściowo wypełnionego bufora). */
+function fillGeometry(fill: PointFill, radius: number, onGrow: (from: number, to: number) => void): { geometry: THREE.BufferGeometry; dispose(): void } {
+  const geometry = new THREE.BufferGeometry()
+  const position = new THREE.BufferAttribute(fill.pos, 3)
+  const color = new THREE.BufferAttribute(fill.col, 3)
+  geometry.setAttribute('position', position)
+  geometry.setAttribute('color', color)
+  geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(), radius)
+  geometry.setDrawRange(0, fill.filled)
+  const listener = (from: number, to: number) => {
+    for (const attribute of [position, color]) {
+      attribute.addUpdateRange(from * 3, (to - from) * 3)
+      attribute.needsUpdate = true
+    }
+    onGrow(from, to)
+  }
+  fill.listeners.add(listener)
+  scheduleFill(fill)
+  return { geometry, dispose: () => { fill.listeners.delete(listener) } }
+}
+
+/** Wspólny bufor pełnej Drogi Mlecznej. Pełne 600 tys. punktów to ok. 0,5 s pracy, więc powyżej MILKY_WAY_START_POINTS
+ *  bufor jest dopisywany w wolnych chwilach. */
+let milkyWayFill: PointFill | null = null
 
 /**
  * Model Drogi Mlecznej na wspólnym, dopisywanym buforze. `filled()` to liczba gotowych punktów (górna granica dla
@@ -139,29 +162,14 @@ export function milkyWayProgressive(texture: THREE.Texture, onGrow: (from: numbe
     const pos = new Float32Array(MILKY_WAY_MAX_POINTS * 3)
     const col = new Float32Array(MILKY_WAY_MAX_POINTS * 3)
     const generate = milkyWayGenerator(pos, col)
-    const fill: MilkyWayFill = { pos, col, filled: 0, grow: (to) => { generate(to); fill.filled = to }, listeners: new Set(), scheduled: false }
+    const fill: PointFill = { pos, col, filled: 0, max: MILKY_WAY_MAX_POINTS, grow: (to) => { generate(to); fill.filled = to }, listeners: new Set(), scheduled: false }
     milkyWayFill = fill
   }
   const fill = milkyWayFill
   if (fill.filled < MILKY_WAY_START_POINTS) fill.grow(MILKY_WAY_START_POINTS)
-  const g = new THREE.BufferGeometry()
-  const position = new THREE.BufferAttribute(fill.pos, 3)
-  const color = new THREE.BufferAttribute(fill.col, 3)
-  g.setAttribute('position', position)
-  g.setAttribute('color', color)
-  // Sfera ograniczająca całego modelu (dysk do 50 j. z rozrzutem), nie z częściowo wypełnionego bufora.
-  g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 60)
-  g.setDrawRange(0, fill.filled)
-  const listener = (from: number, to: number) => {
-    for (const attribute of [position, color]) {
-      attribute.addUpdateRange(from * 3, (to - from) * 3)
-      attribute.needsUpdate = true
-    }
-    onGrow(from, to)
-  }
-  fill.listeners.add(listener)
-  scheduleMilkyWayFill(fill)
-  return { points: new THREE.Points(g, galaxyMaterial(texture)), filled: () => fill.filled, dispose: () => { fill.listeners.delete(listener) } }
+  // Dysk do 50 j. z rozrzutem.
+  const { geometry, dispose } = fillGeometry(fill, 60, onGrow)
+  return { points: new THREE.Points(geometry, galaxyMaterial(texture)), filled: () => fill.filled, dispose }
 }
 
 // Poglądowe podpisy na grzbietach spiral tego samego modelu co gwiazdy.
@@ -235,16 +243,50 @@ export function galaxyMaterial(texture: THREE.Texture): THREE.PointsMaterial {
   return new THREE.PointsMaterial({ size: 2, map: texture, vertexColors: true, transparent: true, opacity: 0.16, depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: false })
 }
 
+/** Zagęszczenie z bliska jak w Drodze Mlecznej: tyle razy więcej punktów niż z daleka (16 tys. → 600 tys.). */
+const DENSIFY = MILKY_WAY_NEAR.points / MILKY_WAY_FAR.points
+/** Sfera ograniczająca punktów zagęszczenia w jednostkach modelu (dysk do 49 j., skupiska dalej); Obłoki Magellana liczą własną. */
+const LOCAL_GROUP_RADIUS = 100
+
+/**
+ * Punkty modeli Grupy Lokalnej są deterministyczne (stałe ziarno): bufory liczone raz na stronę, a kolejne sceny
+ * (ponowne otwarcie okna) tworzą z nich tylko geometrię. Bufor widoku z daleka nie jest potem zmieniany; punkty
+ * zagęszczenia to dalszy ciąg tej samej sekwencji (`next`), liczony dopiero przy zbliżeniu kamery do galaktyki.
+ */
+type LocalGroupBuffers = { pos: Float32Array; col: Float32Array; next: PointWriter; bound: number; detail: PointFill | null }
+const modelBuffers = new Map<string, LocalGroupBuffers>()
+
+/** Model galaktyki Grupy Lokalnej: punkty z daleka i zagęszczenie z bliska (jak Droga Mleczna). */
+export interface LocalGroupModel {
+  points: THREE.Points<THREE.BufferGeometry, THREE.PointsMaterial>
+  /** Gęstość i wielkość punktów z odległości kamery od środka modelu (j. sceny); zwraca bliskość 0–1. */
+  density(cameraDistance: number): number
+  /** Odłącza zagęszczenie od dopisywania i zwalnia jego geometrię. */
+  dispose(): void
+}
+
 export function localGroupGalaxy(o: DSO, profile: GalaxyProfile, texture: THREE.Texture): THREE.Points {
+  return localGroupModel(o, profile, texture).points
+}
+
+/** `onGrow`: dopisane punkty zagęszczenia mieszczą się w bieżącej gęstości (scena potrzebuje nowej klatki). */
+export function localGroupModel(o: DSO, profile: GalaxyProfile, texture: THREE.Texture, onGrow: () => void = () => {}): LocalGroupModel {
   // M31 i M33: średnice NASA; karły: średnica z rozmiaru kątowego i odległości katalogowej.
   const diameterLy = o.id === 'M 31' ? 220_000 : o.id === 'M 33' ? 50_000 : o.distLy! * o.majArcmin * Math.PI / 10_800
   const spiral = profile.kind === 'spiral' || profile.kind === 'flocculent'
   // Minimum próbek zachowuje czytelność karłów przy zbliżeniu; M33 ma rozległy, rozproszony dysk.
-  const count = o.id === 'M 31' ? 36000 : o.id === 'M 33' ? 8800 : Math.max(600, Math.round(18000 * (diameterLy / MILKY_WAY_DIAMETER_LY) ** 1.8))
-  const { pos, col } = cachedBuffers(`lg:${o.id}:${count}:${o.paDeg}:${JSON.stringify(profile)}`, () => localGroupBuffers(o, profile, count))
+  // SMC jest ok. 3,7 raza dłuższy wzdłuż linii widzenia niż na niebie: więcej punktów, żeby z boku nie był bladą smugą.
+  const depthPoints = o.id === 'NGC 292' ? SMC_DEPTH_POINTS : 1
+  const count = o.id === 'M 31' ? 36000 : o.id === 'M 33' ? 8800 : Math.round(depthPoints * Math.max(600, 18000 * (diameterLy / MILKY_WAY_DIAMETER_LY) ** 1.8))
+  // Z bliska jak Droga Mleczna, ale nie więcej punktów niż jej pełny model (M31 i LMC).
+  const max = Math.min(MILKY_WAY_MAX_POINTS, Math.round(count * DENSIFY))
+  const key = `lg:${o.id}:${count}:${o.paDeg}:${JSON.stringify(profile)}`
+  let buffers = modelBuffers.get(key)
+  if (!buffers) modelBuffers.set(key, buffers = localGroupBuffers(o, profile, count))
+  const cache = buffers
   const geometry = new THREE.BufferGeometry()
-  geometry.setAttribute('position', new THREE.BufferAttribute(pos, 3))
-  geometry.setAttribute('color', new THREE.BufferAttribute(col, 3))
+  geometry.setAttribute('position', new THREE.BufferAttribute(cache.pos, 3))
+  geometry.setAttribute('color', new THREE.BufferAttribute(cache.col, 3))
   const material = galaxyMaterial(texture)
   const points = new THREE.Points(geometry, material)
   points.scale.setScalar(diameterLy / MILKY_WAY_DIAMETER_LY)
@@ -264,16 +306,75 @@ export function localGroupGalaxy(o: DSO, profile: GalaxyProfile, texture: THREE.
     const inclination = (profile.kind === 'flocculent' ? 54 : 77) * Math.PI / 180
     points.rotateX(inclination)
   }
-  return points
+  // Zagęszczenie: osobne punkty (dziecko modelu, ten sam materiał i położenie) na buforze liczonym przy pierwszym zbliżeniu.
+  let detail: { points: THREE.Points; fill: PointFill; dispose(): void } | null = null
+  let wanted = 0
+  return {
+    points,
+    density(cameraDistance) {
+      const near = milkyWayNearness(cameraDistance / points.scale.x)
+      wanted = galaxyPointCount(near, count, max) - count
+      if (wanted > 0 && !detail) {
+        const fill = cache.detail ??= detailFill(cache, max - count)
+        const attached = fillGeometry(fill, cache.bound, (from) => { if (from < wanted) onGrow() })
+        const detailPoints = new THREE.Points(attached.geometry, material)
+        points.add(detailPoints)
+        detail = { points: detailPoints, fill, dispose: () => { attached.dispose(); attached.geometry.dispose() } }
+      }
+      detail?.points.geometry.setDrawRange(0, Math.min(Math.max(0, wanted), detail.fill.filled))
+      material.size = galaxyPointLook(near).size
+      return near
+    },
+    dispose() {
+      detail?.dispose()
+      detail?.points.removeFromParent()
+      detail = null
+    },
+  }
 }
 
-function localGroupBuffers(o: DSO, profile: GalaxyProfile, count: number) {
-  const spiral = profile.kind === 'spiral' || profile.kind === 'flocculent'
+/** Bufor zagęszczenia: dalsze punkty sekwencji modelu, dopisywane w wolnych chwilach. */
+function detailFill(cache: LocalGroupBuffers, count: number): PointFill {
   const pos = new Float32Array(count * 3)
   const col = new Float32Array(count * 3)
+  const fill: PointFill = {
+    pos, col, filled: 0, max: count, listeners: new Set(), scheduled: false,
+    grow: (to) => {
+      for (let i = fill.filled; i < to; i++) cache.next(pos, col, i)
+      fill.filled = to
+    },
+  }
+  return fill
+}
+
+/** Zapis kolejnego punktu sekwencji modelu pod indeksem `i` buforów pos/col. */
+type PointWriter = (pos: Float32Array, col: Float32Array, i: number) => void
+
+/** Bufory pierwszych `count` punktów modelu i generator dalszych (te same punkty niezależnie od `count`). */
+export function localGroupBuffers(o: DSO, profile: GalaxyProfile, count: number): LocalGroupBuffers {
+  const pos = new Float32Array(count * 3)
+  const col = new Float32Array(count * 3)
+  const { next, bound } = localGroupGenerator(o, profile)
+  for (let i = 0; i < count; i++) next(pos, col, i)
+  return { pos, col, next, bound, detail: null }
+}
+
+/** Generator punktów modelu i promień sfery, w której mieszczą się wszystkie punkty sekwencji (j. modelu). */
+type ModelGenerator = { next: PointWriter; bound: number }
+type Random = { rnd: () => number; gauss: () => number; radius: (length: number) => number }
+
+function localGroupGenerator(o: DSO, profile: GalaxyProfile): ModelGenerator {
+  const spiral = profile.kind === 'spiral' || profile.kind === 'flocculent'
   let seed = [...o.id].reduce((n, c) => n * 31 + c.charCodeAt(0), 7) >>> 0
   const rnd = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296)
   const gauss = () => Math.sqrt(-2 * Math.log(rnd() + 1e-9)) * Math.cos(2 * Math.PI * rnd())
+  const radius = (length: number) => {
+    let r: number
+    do { r = -Math.log(Math.max(1e-9, rnd() * rnd())) * length } while (r > 49)
+    return r
+  }
+  if (o.id === 'ESO 56-115') return lmcGenerator(o, profile, { rnd, gauss, radius })
+  if (o.id === 'NGC 292') return smcGenerator(o, profile, { rnd, gauss, radius })
   const flocculent = profile.kind === 'flocculent'
   // Rozproszona otoczka i odrębny układ skupisk dla każdej galaktyki nieregularnej.
   const knots = Array.from({ length: profile.knots ?? 0 }, () => {
@@ -281,14 +382,9 @@ function localGroupBuffers(o: DSO, profile: GalaxyProfile, count: number) {
     const a = rnd() * Math.PI * 2
     return [Math.cos(a) * r, Math.sin(a) * r * profile.axisRatio, 2 + rnd() * 4]
   })
-  const radius = (length: number) => {
-    let r: number
-    do { r = -Math.log(Math.max(1e-9, rnd() * rnd())) * length } while (r > 49)
-    return r
-  }
   // M33: skupiska młodych gwiazd w losowych miejscach obu ramion; ich promienie mają ten sam rozkład co dysk.
   const armClumps = flocculent ? Array.from({ length: 48 }, (_, i) => ({ arm: i % 2, r: radius(11), da: gauss() * 0.35 })) : []
-  for (let i = 0; i < count; i++) {
+  return { bound: LOCAL_GROUP_RADIUS, next: (pos, col, i) => {
     let x: number, y: number, z: number
     let color: [number, number, number]
     const part = rnd()
@@ -370,16 +466,174 @@ function localGroupBuffers(o: DSO, profile: GalaxyProfile, count: number) {
         const [cx, cy, spread] = knots[Math.floor(rnd() * knots.length)]
         x = cx + gauss() * spread
         y = cy + gauss() * spread
-        // W SMC młoda populacja rozciąga się w asymetryczne skrzydło.
-        if (o.id === 'NGC 292') { x += 12; y += 8 }
         color = rnd() < 0.18 ? [0.94, 0.42, 0.55] : [0.6, 0.76, 1]
       }
       z = gauss() * 5
     }
     pos.set([x, y, z], i * 3)
     col.set(color, i * 3)
+  } }
+}
+
+const LY_PER_KPC = 3261.56
+const OLD_STARS: [number, number, number] = [0.44, 0.49, 0.56]
+const BAR_STARS: [number, number, number] = [0.65, 0.73, 0.86]
+const YOUNG_STARS: [number, number, number] = [0.6, 0.76, 1]
+const HII_REGIONS: [number, number, number] = [0.94, 0.42, 0.55]
+
+/** Kierunek na niebie (PA od N przez E) we współrzędnych modelu: oś x w PA z katalogu, oś y w PA − 90°, oś z od Słońca. */
+function skyDir(o: DSO, pa: number): [number, number] {
+  const d = (pa - (o.paDeg ?? 0)) * Math.PI / 180
+  return [Math.cos(d), -Math.sin(d)]
+}
+
+/** Skala modelu Obłoku: średnica z rozmiaru kątowego i odległości katalogowej to 100 j. */
+function magellanicScale(o: DSO) {
+  const diameterKpc = o.distLy! * o.majArcmin * Math.PI / 10_800 / LY_PER_KPC
+  return { unitsPerKpc: 100 / diameterKpc, unitsPerDeg: 6000 / o.majArcmin }
+}
+
+// LMC: dysk z Gaia DR4 (Gaia Collaboration, Jiménez-Arranz i in. 2026, https://doi.org/10.1051/0004-6361/202662982):
+// i = 28,5°, Ω = 318°, czyli linia węzłów w PA 138° i strona bliższa w PA 48° (NE). Dysk, poprzeczka i ramię leżą
+// w jednej płaszczyźnie; warp zewnętrznego dysku i zmiana nachylenia z promieniem są pominięte.
+const LMC_INCLINATION = 28.5
+const LMC_NEAR_PA = 318 - 270
+// Środek dysku 0,76 kpc od środka poprzeczki (Rathore i in. 2025) w płaszczyźnie dysku, ku NE jak środek zewnętrznych
+// izoplet (van der Marel 2001, https://doi.org/10.1086/323100). Poprzeczka leży przez to dalej niż środek dysku.
+const LMC_DISK_OFFSET_KPC = 0.76
+// Stosunek osi poprzeczki 0,54 z dopasowania izofot (Rathore i in. 2025).
+const LMC_BAR_AXIS_RATIO = 0.54
+// 30 Doradus (NGC 2070) z katalogu: PA 66°, 1,48° od środka LMC.
+const LMC_30DOR = { pa: 66, deg: 1.48 }
+
+function lmcGenerator(o: DSO, profile: GalaxyProfile, { rnd, gauss, radius }: Random): ModelGenerator {
+  const { unitsPerKpc, unitsPerDeg } = magellanicScale(o)
+  const inclination = LMC_INCLINATION * Math.PI / 180
+  const near = skyDir(o, LMC_NEAR_PA)
+  // Przesunięcie w płaszczyźnie prostopadle do linii węzłów skraca się na niebie o cos i.
+  const offset = LMC_DISK_OFFSET_KPC * Math.cos(inclination) * unitsPerKpc
+  const barPa = profile.barPa ?? 121
+  const half = (profile.barLength ?? 46) / 2
+  const along = skyDir(o, barPa)
+  const across = skyDir(o, barPa - 90)
+  const doradus = skyDir(o, LMC_30DOR.pa).map((v) => v * LMC_30DOR.deg * unitsPerDeg)
+  // Jedno ramię północne od zachodniego końca poprzeczki (Gaia Collaboration, Luri i in. 2021,
+  // https://doi.org/10.1051/0004-6361/202039588, rozdz. 7). Kształt krzywej poglądowy: od PA poprzeczki + 180°
+  // przez północ ku wschodowi, promień od końca poprzeczki do ok. 3,5 kpc.
+  const arm = (t: number) => {
+    const d = skyDir(o, barPa + 180 + 150 * t)
+    const r = half + 15 * t
+    return [d[0] * r, d[1] * r]
   }
-  return { pos, col }
+  const knotCount = profile.knots ?? 8
+  const knots = Array.from({ length: knotCount }, (_, k) => [...arm((k + rnd()) / knotCount), 2 + rnd() * 3])
+  const tanI = Math.tan(inclination)
+  const skyMax = Math.max(49 + offset, half + 15 + 6.5 * 5)
+  return {
+    bound: Math.hypot(skyMax, skyMax * tanI + 6.5 * 5),
+    next: (pos, col, i) => {
+      let x: number, y: number
+      let color: [number, number, number]
+      const part = rnd()
+      if (part < 0.5) {
+        const r = radius(12)
+        const a = rnd() * Math.PI * 2
+        x = Math.cos(a) * r + near[0] * offset
+        y = Math.sin(a) * r * profile.axisRatio + near[1] * offset
+        color = OLD_STARS
+      } else if (part < 0.8) {
+        // Poprzeczka jako równomiernie wypełniona elipsa o półosiach `half` i 0,54 · `half`.
+        const r = Math.sqrt(rnd())
+        const a = rnd() * Math.PI * 2
+        const u = Math.cos(a) * r * half
+        const v = Math.sin(a) * r * half * LMC_BAR_AXIS_RATIO
+        x = along[0] * u + across[0] * v
+        y = along[1] * u + across[1] * v
+        color = BAR_STARS
+      } else if (part < 0.84) {
+        x = doradus[0] + gauss() * 1.5
+        y = doradus[1] + gauss() * 1.5
+        color = rnd() < 0.5 ? HII_REGIONS : YOUNG_STARS
+      } else {
+        const [cx, cy, spread] = knots[Math.floor(rnd() * knots.length)]
+        x = cx + gauss() * spread
+        y = cy + gauss() * spread
+        color = rnd() < 0.18 ? HII_REGIONS : YOUNG_STARS
+      }
+      // Wspólna płaszczyzna: strona NE bliżej Słońca (mniejsze z), grubość jak w pozostałych nieregularnych.
+      const z = -(x * near[0] + y * near[1]) * tanI + gauss() * 5
+      pos.set([x, y, z], i * 3)
+      col.set(color, i * 3)
+    },
+  }
+}
+
+// SMC: stara populacja (RR Lyrae) to elipsoida wydłużona prawie dokładnie wzdłuż linii widzenia, głębia 1σ
+// 4,3 ± 1,0 kpc (Muraveva i in. 2018, https://doi.org/10.1093/mnras/stx2514).
+const SMC_OLD_DEPTH_KPC = 4.3
+// Młoda populacja (poprzeczka i skrzydło) w płaszczyźnie cefeid: i = 64,4°, linia węzłów w PA 155°, strona NE bliżej
+// (Subramanian & Subramaniam 2015, https://doi.org/10.1051/0004-6361/201424248).
+const SMC_YOUNG_INCLINATION = 64.4
+const SMC_YOUNG_NEAR_PA = 155 - 90
+// Rozrzut młodych wokół płaszczyzny: z nachyleniem i skrzydłem daje głębię ok. 3,7 kpc, w zakresie 2,4–4,4 kpc dla cefeid
+// w różnym wieku (Murray i in. 2026, preprint https://arxiv.org/abs/2612.02160).
+const SMC_YOUNG_SCATTER_KPC = 3
+// Skrzydło: składowa SE, ku LMC (Oey i in. 2018, https://doi.org/10.3847/2041-8213/aae892). NGC 456/460/465
+// i NGC 602 z katalogu leżą w PA 108–110°, 1,6–2,8° od środka.
+const SMC_WING = { pa: 110, fromDeg: 1.3, toDeg: 2.8 }
+// Mnożnik liczby punktów SMC (wygląd, nie pomiar): wydłużenie ok. 3,7 raza wzdłuż linii widzenia przy tej samej
+// gęstości punktów w przestrzeni co dawny model; od strony Ziemi SMC jest przez to jaśniejszy.
+const SMC_DEPTH_POINTS = 4
+
+function smcGenerator(o: DSO, profile: GalaxyProfile, { rnd, gauss, radius }: Random): ModelGenerator {
+  const { unitsPerKpc, unitsPerDeg } = magellanicScale(o)
+  const near = skyDir(o, SMC_YOUNG_NEAR_PA)
+  const tanI = Math.tan(SMC_YOUNG_INCLINATION * Math.PI / 180)
+  const oldDepth = SMC_OLD_DEPTH_KPC * unitsPerKpc
+  const youngScatter = SMC_YOUNG_SCATTER_KPC * unitsPerKpc
+  // Rozkład głębi ucięty na 3σ: przy kilkuset tysiącach punktów ogony gaussa dawały pojedyncze gwiazdy daleko od SMC.
+  const clipped = () => {
+    let g: number
+    do g = gauss()
+    while (Math.abs(g) > 3)
+    return g
+  }
+  const knots = Array.from({ length: profile.knots ?? 7 }, () => {
+    const d = skyDir(o, SMC_WING.pa + (rnd() - 0.5) * 20)
+    const r = (SMC_WING.fromDeg + rnd() * (SMC_WING.toDeg - SMC_WING.fromDeg)) * unitsPerDeg
+    return [d[0] * r, d[1] * r, 2 + rnd() * 3]
+  })
+  const skyMax = Math.max(49, SMC_WING.toDeg * unitsPerDeg + 6.5 * 5)
+  return {
+    bound: Math.hypot(skyMax, Math.max(3 * oldDepth, skyMax * tanI + 3 * youngScatter)),
+    next: (pos, col, i) => {
+      let x: number, y: number, z: number
+      let color: [number, number, number]
+      const part = rnd()
+      if (part < 0.5) {
+        const r = radius(12)
+        const a = rnd() * Math.PI * 2
+        x = Math.cos(a) * r
+        y = Math.sin(a) * r * profile.axisRatio
+        z = clipped() * oldDepth
+        color = OLD_STARS
+      } else {
+        if (part < 0.8) {
+          x = (rnd() - 0.5) * (profile.barLength ?? 55)
+          y = gauss() * 3 + x * 0.12
+          color = BAR_STARS
+        } else {
+          const [cx, cy, spread] = knots[Math.floor(rnd() * knots.length)]
+          x = cx + gauss() * spread
+          y = cy + gauss() * spread
+          color = rnd() < 0.18 ? HII_REGIONS : YOUNG_STARS
+        }
+        z = -(x * near[0] + y * near[1]) * tanI + clipped() * youngScatter
+      }
+      pos.set([x, y, z], i * 3)
+      col.set(color, i * 3)
+    },
+  }
 }
 
 export function galaxyTexture(): THREE.CanvasTexture {

@@ -15,14 +15,15 @@ import { DEFAULT_ANNOTATION_COLORS, TYPE_INFO, type DSO, type ObjectType } from 
 import { useCatalog, useSelected } from '../state/data'
 import { useStore } from '../state/store'
 import type { PhotoProject } from '../lib/photo'
-import { GALACTIC_LIMIT_LY, LOG_UNIT, UNIVERSE_GALAXY_SCALE, UNIVERSE_MIN_SPAN, blendFades, layerFades, pinScale, startFadeBlend, sunPosition, type FadeBlend, type SpaceScale } from '../lib/space3d'
+import { EARTH_GLOBE, EARTH_STOP, GALACTIC_LIMIT_LY, LOG_UNIT, UNIVERSE_GALAXY_SCALE, UNIVERSE_MIN_SPAN, blendFades, earthRadius, layerFades, pinScale, startFadeBlend, sunPosition, type FadeBlend, type SpaceScale } from '../lib/space3d'
 import { constellationView, framePose, sideView, SPACE_FAR, SPACE_FOV, type CameraPose } from '../lib/spaceCamera'
-import { ease, lerpPose, zoomPose, type Pose } from '../lib/spaceDive'
+import { ease, lerpPose, nearFar, zoomPose, type Pose } from '../lib/spaceDive'
 import {
-  LOCAL_GROUP_SHAPES, MILKY_WAY_DIAMETER_LY, addStarNameLabels, dotTexture, fixedSizeTextSprite,
-  galaxyTexture, localGroupGalaxy, milkyWayNearness, milkyWayPointCount, milkyWayProgressive, position, textSprite, toThree, type StarNameLayout,
+  LOCAL_GROUP_SHAPES, MILKY_WAY_DIAMETER_LY, addStarNameLabels, dotTexture, fixedSizeTextSprite, galaxyPointLook,
+  galaxyTexture, localGroupModel, milkyWayNearness, milkyWayPointCount, milkyWayProgressive, position, textSprite, toThree, type LocalGroupModel, type StarNameLayout,
 } from './space3d/galaxyModels'
 import { buildBackgroundPoints, drawBackgroundLabels, hitBackgroundLabel, sameMatrix, showTypes, type BackgroundLabelHit, type BackgroundPoints } from './space3d/backgroundOverlay'
+import { twoFingerTouch } from './space3d/touchControls'
 import { GALAXY_LEVELS, type ConstellationStar, type SpaceSettings } from './space3d/spaceSettings'
 import { beyondTexture, glyphSprite } from './space3d/markerGlyphs'
 import { createEarthAssets, createEarthMesh, EARTH_FRAME_MS, type EarthRig } from './space3d/earthModel'
@@ -31,6 +32,10 @@ import { createEarthAssets, createEarthMesh, EARTH_FRAME_MS, type EarthRig } fro
 const BEYOND = 1.22
 const MARK_BEYOND = 0.034
 const MARK_PROJECTION_Y = 1 / Math.tan(THREE.MathUtils.degToRad(SPACE_FOV / 2))
+/** Kółko z kursorem tyle pikseli od tarczy Ziemi (lub bliżej) przybliża do globu. */
+const EARTH_HIT_PX = 8
+/** Przybliżanie do globu: szybszy krok kółka (OrbitControls: 0,95^zoomSpeed na ząbek), bo prowadzi przez kilka rzędów wielkości. */
+const EARTH_ZOOM_SPEED = 3
 
 interface Props {
   settings: SpaceSettings
@@ -188,7 +193,7 @@ export default function Space3D({ settings, photo, onSelectObject, onPinClick, o
     controls.autoRotateSpeed = 0.35
     // Zoom kółkiem kończy się, zanim najdalsze galaktyki wyjdą za płaszczyznę far.
     controls.maxDistance = 6000
-    const disposables: { dispose(): void }[] = [renderer, controls]
+    const disposables: { dispose(): void }[] = [renderer, controls, twoFingerTouch(controls)]
     constellationGroupRef.current = null
     addConstellationsRef.current = null
     screenTextSpritesRef.current = []
@@ -224,18 +229,20 @@ export default function Space3D({ settings, photo, onSelectObject, onPinClick, o
     const galacticPoints = galacticRef.current
     const extragalacticPoints = extragalacticRef.current
 
-    const localGalaxyModels: THREE.Points[] = []
+    const localGalaxyModels: LocalGroupModel[] = []
     /** Warstwy Wszechświata lokalnego (płaszczyzna, jej podpisy, linie do galaktyk): krycie z odległości kamery. */
     const extragalacticFaders: ((fade: number, labelFade: number) => void)[] = []
     const constellationPoints: { group: THREE.Group; position: THREE.Vector3 }[] = []
     const constellationFigures = new Map<string, { group: THREE.Group; lines: LineSegments2; dots: THREE.Points; segments: number[]; stars: THREE.Vector3[] }>()
     let skyView: { group: THREE.Group; forward: THREE.Vector3; amount: number; update(amount: number): void; project(star: Vec3): Vec3; restore(): void } | null = null
     let constellationReturn: { abbr: string; pose: CameraPose; fov: number; near: number } | null = null
+    /** Przybliżanie do globu Ziemi (setEarthFocus): cel obrotu w środku Ziemi, bez przybliżania do kursora. */
+    let earthFocus = false
     const clearSkyView = () => {
       if (!skyView) return
       skyView.restore()
       skyView = null
-      controls.zoomToCursor = true
+      controls.zoomToCursor = !earthFocus
       textLayoutDirty.current = sceneDirty.current = true
     }
     {
@@ -360,11 +367,12 @@ export default function Space3D({ settings, photo, onSelectObject, onPinClick, o
         }
       })
       localGroup.forEach((c) => {
-        const model = localGroupGalaxy(c, LOCAL_GROUP_SHAPES[c.id], stars)
-        model.position.copy(position(c, c.distLy!))
+        // Zagęszczenie dopisywane w wolnych chwilach: nowa klatka, gdy dopisane punkty mieszczą się w bieżącej gęstości.
+        const model = localGroupModel(c, LOCAL_GROUP_SHAPES[c.id], stars, () => { sceneDirty.current = true; scheduleFrameRef.current?.() })
+        model.points.position.copy(position(c, c.distLy!))
         localGalaxyModels.push(model)
-        scene.add(model)
-        disposables.push(model.geometry, model.material as THREE.Material)
+        scene.add(model.points)
+        disposables.push(model, model.points.geometry, model.points.material)
       })
       // Linie do galaktyk (warstwa w „Warstwach”): pionowo od galaktyk Grupy Lokalnej (modele i punkty do 5 mln lś) do
       // płaszczyzny Galaktyki przez Ziemię, z kropką u podstawy. Dalsze galaktyki leżą za gęsto na linie.
@@ -452,14 +460,40 @@ export default function Space3D({ settings, photo, onSelectObject, onPinClick, o
     let flight: { from: Pose; to: Pose; start: number | null; ms: number; easing(t: number): number; zoom: boolean; fromFov: number; toFov: number; fromNear: number; toNear: number; fromSky: number; toSky: number } | null = null
     /** Powrót do zwykłego pola widzenia i gwiazdozbioru 3D po przejęciu kamery w widoku nieba (kamera zostaje u użytkownika). */
     let lens: { start: number | null; fov: number; sky: number } | null = null
+    /** Płaszczyzna near widoku (przelot, widok nieba); przy globie Ziemi kamera dostaje mniejszą (step). */
+    let baseNear = camera.near
     const setProjection = (fov: number, near: number) => {
+      baseNear = near
       if (fov === camera.fov && near === camera.near) return
       camera.fov = fov
       camera.near = near
       camera.updateProjectionMatrix()
     }
+    // Kółko z kursorem na Ziemi: cel obrotu dochodzi płynnie do środka Ziemi (step), przybliżanie prowadzi prosto do globu
+    // i zatrzymuje się nad nim (minDistance), a lewy przycisk obraca kamerę wokół globu. Kółko obok Ziemi, przelot,
+    // przesuwanie, rozglądanie i klawisze wracają do zwykłego przybliżania do kursora.
+    const earthHit = { x: 0, y: 0, radius: 0, ahead: false }
+    const setEarthFocus = (on: boolean) => {
+      if (on === earthFocus) return
+      earthFocus = on
+      controls.zoomToCursor = !on && !skyView
+      controls.zoomSpeed = on ? EARTH_ZOOM_SPEED : 1
+      controls.minDistance = on ? Math.min(earthCap, EARTH_GLOBE) * EARTH_STOP : 0
+    }
+    const onWheel = (e: WheelEvent) => {
+      if (override.camera) return
+      const r = renderer.domElement.getBoundingClientRect()
+      const over = earthHit.ahead && Math.hypot(e.clientX - r.left - earthHit.x, e.clientY - r.top - earthHit.y) <= Math.max(earthHit.radius, 7) + EARTH_HIT_PX
+      if (over && !earthFocus) {
+        // Cel na osi widoku na głębokości Ziemi: pierwszy krok kółka nie leci ku dawnemu celowi, a widok nie przeskakuje.
+        const forward = camera.getWorldDirection(new THREE.Vector3())
+        controls.target.copy(camera.position).addScaledVector(forward, camera.position.distanceTo(sunPos))
+      }
+      setEarthFocus(over)
+    }
     /** zoom: przelot zakładek, odległość od celu zmienia się geometrycznie (zoomPose). */
     const fly = (pose: CameraPose, ms: number, fov = SPACE_FOV, near = 0.1, toSky = 0, easing = easeOut, zoom = false) => {
+      setEarthFocus(false)
       // Wyzeruj bezwładność, zachowując pozę ostatniej widocznej klatki.
       const position = camera.position.toArray() as Vec3
       const target = controls.target.toArray() as Vec3
@@ -643,6 +677,7 @@ export default function Space3D({ settings, photo, onSelectObject, onPinClick, o
       pressedKeys.add(e.code)
       fast = e.shiftKey
       stopFly()
+      setEarthFocus(false)
       controls.autoRotate = false
       scheduleFrame()
     }
@@ -731,7 +766,7 @@ export default function Space3D({ settings, photo, onSelectObject, onPinClick, o
         lens.start ??= animNow
         const t = Math.min(1, (animNow - lens.start) / LENS_MS)
         const eased = ease(t)
-        setProjection(THREE.MathUtils.lerp(lens.fov, SPACE_FOV, eased), camera.near)
+        setProjection(THREE.MathUtils.lerp(lens.fov, SPACE_FOV, eased), baseNear)
         skyView?.update(lens.sky * (1 - eased))
         if (t >= 1) {
           lens = null
@@ -757,7 +792,24 @@ export default function Space3D({ settings, photo, onSelectObject, onPinClick, o
           rightLook?.position.add(movement)
         }
       }
+      if (earthFocus && !flight && !override.camera) {
+        // Cel obrotu dochodzi do środka Ziemi w ok. 0,25 s: kamera stoi, widok obraca się ku Ziemi.
+        const gap = controls.target.distanceTo(sunPos)
+        if (gap < EARTH_GLOBE * 1e-3) controls.target.copy(sunPos)
+        else controls.target.lerp(sunPos, 1 - Math.exp(-delta / 0.08))
+      }
       const controlsMoved = !rightLook && !override.camera && controls.update()
+      if (!override.camera) {
+        // Kamera nie wchodzi w glob, a płaszczyzna near maleje przy Ziemi (jak w nurkowaniu): kamera tuż nad globem go nie przycina.
+        const stop = Math.min(earthCap, EARTH_GLOBE) * EARTH_STOP
+        const toEarth = camera.position.distanceTo(sunPos)
+        if (!flight && fades.galactic > 0 && toEarth > 0 && toEarth < stop) camera.position.sub(sunPos).setLength(stop).add(sunPos)
+        const near = Math.min(baseNear, nearFar(Math.max(toEarth, stop)).near)
+        if (near !== camera.near) {
+          camera.near = near
+          camera.updateProjectionMatrix()
+        }
+      }
       let earthSpinning = false
       if (photoRef.current) controls.autoRotate = false
       camera.updateMatrixWorld()
@@ -812,8 +864,9 @@ export default function Space3D({ settings, photo, onSelectObject, onPinClick, o
           constShow = false
         }
         radiusPixels = THREE.MathUtils.lerp(radiusPixels, 8, skyAmount)
-        // Z daleka (Wszechświat lokalny) znacznik Ziemi maleje do zera razem z warstwami Galaktyki.
-        const marker = (depth > 0 ? Math.min(earthCap, radiusPixels * unitsPerPixel) : earthCap) * fades.galactic
+        // Z bliska znacznik przechodzi w glob, który rośnie przy zbliżaniu i obraca się (earthSpinning). Z daleka
+        // (Wszechświat lokalny) Ziemia maleje do zera razem z warstwami Galaktyki.
+        const marker = earthRadius(radiusPixels, depth > 0 ? unitsPerPixel : null, earthCap) * fades.galactic
         const earthScale = override.earthRadius === null ? marker : marker + (override.earthRadius - marker) * override.earthBlend
         earth.scale.setScalar(earthScale)
         if (!override.camera) earth.visible = earthScale > 1e-6
@@ -822,25 +875,34 @@ export default function Space3D({ settings, photo, onSelectObject, onPinClick, o
           && Math.abs(earthScreenPosition.x) <= 1 + 2 * earthPx / Math.max(1, width)
           && Math.abs(earthScreenPosition.y) <= 1 + 2 * earthPx / height
         earthSpinning = earthInView && earthPx >= 10 && !reduced
+        earthHit.x = (earthScreenPosition.x + 1) / 2 * width
+        earthHit.y = (1 - earthScreenPosition.y) / 2 * height
+        // Kontur kuli w płaszczyźnie jej środka jest z bliska większy niż promień (r·d / √(d² − r²)): podpis
+        // przy samym promieniu chował się za przodem globu.
+        const nearness = earthScale / Math.max(earthScale * 1.01, camera.position.distanceTo(sunPos))
+        const outlinePx = earthPx / Math.sqrt(1 - nearness * nearness)
+        earthHit.radius = outlinePx
+        earthHit.ahead = depth > 0 && earth.visible
+        // Podpis pod globem: odstęp od jego krawędzi jak pod znacznikiem 7 px.
+        earthLabel.userData.offsetPx = -(Math.max(7, outlinePx) + 23)
       }
       {
         // Gęstość Drogi Mlecznej z odległości kamery od jej centrum: z daleka punkty jak modele M31 i M33 z daleka
         // (rozmiar 2,4 px, krycie 0,1), z bliska do 600 tys. drobniejszych gwiazd.
         const distance = camera.position.length()
-        const near = milkyWayNearness(distance)
+        const look = galaxyPointLook(milkyWayNearness(distance))
         mw.geometry.setDrawRange(0, Math.min(milkyWayPointCount(distance), mwModel.filled()))
-        mw.material.size = THREE.MathUtils.lerp(2.4, 2, near)
-        mw.material.opacity = THREE.MathUtils.lerp(0.1, 0.16, near) * override.layerFade
+        mw.material.size = look.size
+        mw.material.opacity = look.opacity * override.layerFade
       }
       for (const model of localGalaxyModels) {
-        // Zbliżenie względem promienia modelu: także małe galaktyki zachowują czytelne gwiazdy.
-        const distance = camera.position.distanceTo(model.position) / (50 * model.scale.x)
-        const close = 1 - THREE.MathUtils.smoothstep(distance, 2, 10)
-        const material = model.material as THREE.PointsMaterial
-        material.size = 2.4 + close * 0.8
+        // Ta sama gęstość co Droga Mleczna, z odległości kamery w jednostkach modelu (zgaszony model się nie zagęszcza).
         const galaxyFade = fades.extragalactic * override.layerFade
-        material.opacity = (0.1 + close * 0.18) * galaxyFade
+        const material = model.points.material
         material.visible = galaxyFade > 0
+        if (!material.visible) continue
+        const near = model.density(camera.position.distanceTo(model.points.position))
+        material.opacity = galaxyPointLook(near).opacity * galaxyFade
       }
       objectGuide.visible = !photoRef.current
       const textViewportHeight = renderer.domElement.clientHeight
@@ -958,6 +1020,7 @@ export default function Space3D({ settings, photo, onSelectObject, onPinClick, o
         || !still
         || calm.size > 0
         || earthSpinning
+        || (earthFocus && !controls.target.equals(sunPos))
       )
     }
     const tick = (now = performance.now()) => {
@@ -1077,6 +1140,7 @@ export default function Space3D({ settings, photo, onSelectObject, onPinClick, o
         // Środkowy przycisk przesuwa kamerę w płaszczyźnie ekranu. OrbitControls skaluje to odległością do celu obrotu,
         // więc na czas przesuwania cel staje przed kamerą w odległości najbliższego obiektu.
         stopFly()
+        setEarthFocus(false)
         controls.autoRotate = false
         controls.target.copy(camera.position).addScaledVector(camera.getWorldDirection(lookDirection), nearest())
         return
@@ -1085,6 +1149,7 @@ export default function Space3D({ settings, photo, onSelectObject, onPinClick, o
       e.preventDefault()
       e.stopImmediatePropagation()
       stopFly()
+      setEarthFocus(false)
       controls.autoRotate = false
       renderer.domElement.focus({ preventScroll: true })
       lookEuler.setFromQuaternion(camera.quaternion, 'YXZ')
@@ -1133,6 +1198,7 @@ export default function Space3D({ settings, photo, onSelectObject, onPinClick, o
     }
     const onContextMenu = (e: MouseEvent) => e.preventDefault()
     const onMove = (e: PointerEvent) => (renderer.domElement.style.cursor = !e.buttons && (claimed(e, false) || hitAt(e)) ? 'pointer' : '')
+    renderer.domElement.addEventListener('wheel', onWheel, { capture: true, passive: true })
     renderer.domElement.addEventListener('pointerdown', onRightLookDown, true)
     renderer.domElement.addEventListener('pointermove', onRightLookMove, true)
     renderer.domElement.addEventListener('pointerup', onRightLookEnd, true)
@@ -1211,7 +1277,7 @@ export default function Space3D({ settings, photo, onSelectObject, onPinClick, o
           abbr,
           pose: flight?.to ?? { position: camera.position.toArray() as Vec3, target: controls.target.toArray() as Vec3 },
           fov: flight?.toFov ?? camera.fov,
-          near: flight?.toNear ?? camera.near,
+          near: flight?.toNear ?? baseNear,
         }
         if (skyView?.group !== group) {
           clearSkyView()
@@ -1281,6 +1347,7 @@ export default function Space3D({ settings, photo, onSelectObject, onPinClick, o
       window.removeEventListener('keyup', onKeyUp)
       window.removeEventListener('blur', clearPressedKeys)
       renderer.domElement.removeEventListener('mousedown', onMouseDown)
+      renderer.domElement.removeEventListener('wheel', onWheel, true)
       renderer.domElement.removeEventListener('pointerdown', onRightLookDown, true)
       renderer.domElement.removeEventListener('pointermove', onRightLookMove, true)
       renderer.domElement.removeEventListener('pointerup', onRightLookEnd, true)
@@ -1388,7 +1455,10 @@ export default function Space3D({ settings, photo, onSelectObject, onPinClick, o
         <span className="pin-ring" aria-hidden />
         <span className="pin-ring pin-ring-delay" aria-hidden />
         <span className="pin-dot" aria-hidden />
-        {onPinClick && <button type="button" className="pin-hit" aria-label={`Okno obiektu ${o.id}`} title={`${o.id}: odległość i opis`} onClick={onPinClick} />}
+        {/* Kółko nad pinezką trafia do sceny: przycisk leży dokładnie tam, gdzie kursor wskazuje obiekt (lub Ziemię
+            za nim), więc inaczej przybliżanie do obiektu nic nie robiło. Kopia zdarzenia ma te same pola (kursor, kroki, klawisze). */}
+        {onPinClick && <button type="button" className="pin-hit" aria-label={`Okno obiektu ${o.id}`} title={`${o.id}: odległość i opis`} onClick={onPinClick}
+          onWheel={(e) => mountRef.current?.querySelector('canvas')?.dispatchEvent(new WheelEvent('wheel', e.nativeEvent))} />}
       </div>
     </div>
   )

@@ -22,6 +22,23 @@ export const FADE_FAR = 500
 export const GALAXY_FADE_NEAR = 600
 export const GALAXY_FADE_FAR = 1200
 
+/** Promień globu Ziemi (j. sceny, 1,5 lś): tyle co Ziemia na końcu nurkowania do Obserwatorium (1,5 j. × skala 0,001),
+ *  a mniej niż odległość do najbliższych gwiazd gwiazdozbiorów (α Cen ok. 4,4 lś). */
+export const EARTH_GLOBE = 0.0015
+/** Najmniejsza odległość kamery od środka Ziemi w promieniach globu: cały glob mieści się w pionie kadru (pole 50°),
+ *  a tekstura Ziemi (1024 × 512 px) nie jest powiększana bardziej niż ok. 2,5 raza. */
+export const EARTH_STOP = 2.5
+
+/**
+ * Promień Ziemi w scenie: z daleka znacznik `markerPx` pikseli (nie większy niż `cap`, żeby nie zasłaniał bliskiego
+ * obiektu), z bliska glob stałej wielkości EARTH_GLOBE (też nie większy niż `cap`), który rośnie na ekranie przy
+ * zbliżaniu. `unitsPerPixel` null: Ziemia za kamerą.
+ */
+export function earthRadius(markerPx: number, unitsPerPixel: number | null, cap: number): number {
+  const globe = Math.min(cap, EARTH_GLOBE)
+  return unitsPerPixel === null ? globe : Math.max(globe, Math.min(cap, markerPx * unitsPerPixel))
+}
+
 /** Galaktyczne (x ku centrum, y ku l = 90°, z ku biegunowi N) → scena three.js (y w górę). */
 export function toScene(g: Vec3): Vec3 {
   return [g[0], g[2], -g[1]]

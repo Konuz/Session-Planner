@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { galacticVector, type Vec3 } from './astro'
-import { FADE_FAR, FADE_NEAR, GALACTIC_LIMIT_LY, GALAXY_FADE_FAR, GALAXY_FADE_NEAR, LOG_UNIT, blendFades, layerFades, mixFades, pinScale, scenePoint, scenePosition, startFadeBlend, sunPosition, toScene } from './space3d'
+import { EARTH_GLOBE, FADE_FAR, FADE_NEAR, GALACTIC_LIMIT_LY, GALAXY_FADE_FAR, GALAXY_FADE_NEAR, LOG_UNIT, blendFades, earthRadius, layerFades, mixFades, pinScale, scenePoint, scenePosition, startFadeBlend, sunPosition, toScene } from './space3d'
 
 // Wzory sprzed wspólnej sceny (dwie skale), wpisane na stałe jako odniesienie.
 function oldPosition(o: { raDeg: number; decDeg: number }, distLy: number, scale: 'galaxy' | 'universe'): Vec3 {
@@ -154,4 +154,15 @@ it('pinScale: skala pinezki maleje z odległością kamery i mieści się w czyt
   expect(pinScale(400, 'universe')).toBeGreaterThan(pinScale(2000, 'universe'))
 
   expect(pinScale(NaN, 'galaxy')).toBe(1)
+})
+
+it('earthRadius: z daleka znacznik w pikselach, z bliska glob stałej wielkości', () => {
+  // Z daleka: 7 px po 0,01 j. = 0,07 j., ale nie więcej niż `cap`.
+  expect(earthRadius(7, 0.01, 1)).toBeCloseTo(0.07)
+  expect(earthRadius(7, 0.01, 0.05)).toBeCloseTo(0.05)
+  // Z bliska znacznik byłby mniejszy niż glob: zostaje glob.
+  expect(earthRadius(7, 1e-6, 1)).toBe(EARTH_GLOBE)
+  // Ziemia za kamerą: glob, też ograniczony przez `cap`.
+  expect(earthRadius(7, null, 1)).toBe(EARTH_GLOBE)
+  expect(earthRadius(7, null, 0.001)).toBe(0.001)
 })
