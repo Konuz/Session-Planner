@@ -8,6 +8,7 @@ import { Select } from '../components/Select'
 import { ScrambleText } from '../components/ScrambleText'
 import { Thumb } from '../components/Thumb'
 import { FavoriteButton } from '../components/FavoriteButton'
+import { useFitToViewport } from '../components/fitToViewport'
 import { useOutside } from '../components/TopBar'
 import { CATALOGS, DEFAULT_ANNOTATION_COLORS, EXTRA_CATALOGS, displayName, matchesFilter, searchScore, TYPE_INFO, EMPTY_FILTER, type DSO, type ObjectType } from '../lib/catalog'
 import { CONSTELLATION_PL } from '../lib/constellations'
@@ -80,7 +81,9 @@ const EXTRA_TOTAL = '__extra'
 function ExtraCatalogFilter({ selected, counts, onChange }: { selected: string[]; counts: Record<string, number>; onChange: (catalogs: string[]) => void }) {
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLSpanElement>(null)
+  const listRef = useRef<HTMLDivElement>(null)
   useOutside(ref, () => setOpen(false), open)
+  useFitToViewport(listRef, open)
   const chosen = EXTRA_IDS.filter((id) => selected.includes(id))
   const all = chosen.length === EXTRA_IDS.length
   const toggle = (id: string) => onChange(selected.includes(id) ? selected.filter((c) => c !== id) : [...selected, id])
@@ -90,7 +93,7 @@ function ExtraCatalogFilter({ selected, counts, onChange }: { selected: string[]
         Inne <span className="faint">{chosen.length && !all ? `${chosen.length}/${EXTRA_IDS.length}` : `(${counts[EXTRA_TOTAL] ?? 0})`}</span>
       </button>
       {open && (
-        <div className="popover type-filter" style={{ left: 0, right: 'auto' }} role="group" aria-label="Inne katalogi">
+        <div ref={listRef} className="popover type-filter" style={{ left: 0, right: 'auto' }} role="group" aria-label="Inne katalogi">
           <label>
             <input type="checkbox" checked={all} onChange={() => onChange(all ? selected.filter((c) => !EXTRA_IDS.includes(c)) : [...selected.filter((c) => !EXTRA_IDS.includes(c)), ...EXTRA_IDS])} />
             Wszystkie inne <span className="faint">({counts[EXTRA_TOTAL] ?? 0})</span>

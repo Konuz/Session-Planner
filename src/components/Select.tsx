@@ -1,5 +1,6 @@
 import { ChevronDown } from 'lucide-react'
 import { Fragment, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
+import { useFitToViewport } from './fitToViewport'
 import { useOutside } from './TopBar'
 
 export interface SelectOption {
@@ -42,6 +43,8 @@ export function Select({
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
   const selectedOptionRef = useRef<HTMLButtonElement | null>(null)
+  const listRef = useRef<HTMLDivElement>(null)
+  useFitToViewport(listRef, open)
   useOutside(ref, () => setOpen(false), open)
   useLayoutEffect(() => {
     if (open) selectedOptionRef.current?.scrollIntoView({ block: 'nearest' })
@@ -68,6 +71,7 @@ export function Select({
       </button>
       {open && (
         <div
+          ref={listRef}
           className={`popover custom-select-list${align === 'right' ? ' right' : ''}${direction === 'up' ? ' up' : ''}${listClassName ? ` ${listClassName}` : ''}`}
           role="listbox"
           aria-label={ariaLabel}
