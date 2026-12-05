@@ -12,16 +12,17 @@ import sharp from 'sharp'
 
 /**
  * Zestawy kafelków ze źródłem w sieci. `fullChroma`: JPEG bez podpróbkowania barw (4:4:4), bo przy 4:2:0 gwiazdy o boku
- * 1–2 pikseli tracą kolor. `mirrorByName`: pełna kopia tylko po podaniu nazwy zestawu.
+ * 1–2 pikseli tracą kolor. `mirrorByName`: pełna kopia tylko po podaniu nazwy zestawu. `allskyFromTiles`: źródło nie ma
+ * Allsky, a składa go z kafelków `scripts/hips-allsky.ts`, więc pośrednik podaje tylko plik z dysku i nie pyta o niego źródła.
  */
-export const HIPS_SETS: Record<string, { url: string; maxOrder: number; fullChroma?: boolean; mirrorByName?: boolean }> = {
+export const HIPS_SETS: Record<string, { url: string; maxOrder: number; fullChroma?: boolean; mirrorByName?: boolean; allskyFromTiles?: boolean }> = {
   'nsns-tc8': { url: 'https://www.simg.de/nebulae3/dr0_1/tc8', maxOrder: 5 },
   'nsns-rgb8': { url: 'https://www.simg.de/nebulae3/dr0_2/rgb8', maxOrder: 5 },
   'nsns-ohs8': { url: 'https://www.simg.de/nebulae3/dr0_2/ohs8', maxOrder: 6 },
   // Gaia DR4 star map (S. Moreira, A. Moitinho; ESA/Gaia/DPAC, CC BY-SA 3.0 IGO) z ESASky: gwiazdy katalogu narysowane
   // jak na zdjęciu, rząd 8 (1,6″/px), układ galaktyczny, PNG bez Allsky (składa je `scripts/hips-allsky.ts`).
   // Pełna kopia to ok. 1 mln kafelków, ok. 100 GB pobrania i ok. 22 GB na dysku.
-  'gaia-dr4-rgb8': { url: 'https://skies.esac.esa.int/Gaia/dr4/RGB', maxOrder: 8, fullChroma: true, mirrorByName: true },
+  'gaia-dr4-rgb8': { url: 'https://skies.esac.esa.int/Gaia/dr4/RGB', maxOrder: 8, fullChroma: true, mirrorByName: true, allskyFromTiles: true },
 }
 
 /** Zestawy pełnej kopii `scripts/hips-mirror.ts` bez argumentów. */
@@ -103,7 +104,8 @@ export function createHipsStore(env: HipsProxyEnv = process.env as HipsProxyEnv,
     const file = join(dir, tile.set, `${rel}.jpg`)
     const cached = await readFile(file).catch(() => null)
     if (cached && cached.length > 0) return cached
-    const { url } = HIPS_SETS[tile.set]
+    const { url, allskyFromTiles } = HIPS_SETS[tile.set]
+    if (tile.npix === 'allsky' && allskyFromTiles) return null
     if (await access(join(dir, tile.set, MIRROR_MARKER)).then(() => true, () => false)) return null
     const release = await slot()
     let png: Buffer

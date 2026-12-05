@@ -122,12 +122,15 @@ describe('pośrednik kafelków', () => {
     expect(String(upstream.mock.calls[0][0])).toBe('https://skies.esac.esa.int/Gaia/dr4/RGB/Norder8/Dir0/Npix1.png')
   })
 
-  it('brak Allsky (źródło go nie ma): 404 bez buforowania i bez pamięci, a złożony plik ten sam pośrednik podaje od razu', async () => {
+  it('brak Allsky (źródło go nie ma): 404 bez buforowania, bez pytania źródła, a złożony plik ten sam pośrednik podaje od razu', async () => {
     const upstream = vi.fn(async () => new Response('', { status: 404 }))
     await withServer(upstream as unknown as typeof fetch, async (get) => {
       const before = await get('/api/hips/gaia-dr4-rgb8/Norder3/Allsky.jpg')
       expect(before.status).toBe(404)
       expect(before.headers.get('cache-control')).toBe('no-store')
+      // Kolejne zapytania nie mogą zamienić się w ciąg pobrań z ESA.
+      expect((await get('/api/hips/gaia-dr4-rgb8/Norder3/Allsky.jpg')).status).toBe(404)
+      expect(upstream).not.toHaveBeenCalled()
       const jpeg = await sharp({ create: { width: 8, height: 8, channels: 3, background: '#123456' } }).jpeg().toBuffer()
       await mkdir(join(dir, 'gaia-dr4-rgb8', 'Norder3'), { recursive: true })
       await writeFile(join(dir, 'gaia-dr4-rgb8', 'Norder3', 'Allsky.jpg'), jpeg)
