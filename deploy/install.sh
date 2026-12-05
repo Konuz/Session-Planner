@@ -8,7 +8,8 @@
 #   CF_TUNNEL_TOKEN  token tunelu z panelu Cloudflare do instalacji usługi cloudflared; bez niego skrypt pyta
 #                    o token, jeśli usługi jeszcze nie ma (zmienna wpisana w wierszu poleceń trafia do historii)
 #
-# Brakującą kopię NSNS i indeks Skyshota (ok. 5,1 GB) skrypt pobiera z wydania v0.1.0 na GitHubie.
+# Brakującą kopię NSNS i indeks Skyshota (ok. 5,1 GB) skrypt pobiera z wydania v0.1.0 na GitHubie,
+# a brakujący obraz Allsky mapy gwiazd Gaia DR4 składa z kafelków ESASky.
 
 set -euo pipefail
 
@@ -140,6 +141,15 @@ main() {
     (( free > need + largest )) \
       || die "za mało miejsca na dysku: potrzeba ok. $(( (need + largest) / 1000000000 + 1 )) GB, wolne $(( free / 1000000000 )) GB."
     for dir in "${missing[@]}"; do install_release_dir "$dir"; done
+  fi
+
+  step 'Allsky mapy gwiazd Gaia DR4'
+  # ESASky nie ma obrazu Allsky, a bez niego kopuła w wyglądzie „Gaia DR4” zgłasza błąd pobierania. Skrypt składa
+  # go z 768 kafelków rzędu 3: bierze je z dysku, a brakujące pobiera z ESA. Awaria ESA nie zatrzymuje instalacji.
+  if [[ -f scripts/.cache/hips-proxy/gaia-dr4-rgb8/Norder3/Allsky.jpg ]]; then
+    info 'Allsky mapy Gaia jest na miejscu.'
+  else
+    node scripts/hips-allsky.ts gaia-dr4-rgb8       || warn 'nie udało się złożyć Allsky mapy Gaia (wygląd „Gaia DR4” zgłosi błąd); ponowne uruchomienie skryptu spróbuje znowu.'
   fi
 
   step 'Skyshot'
