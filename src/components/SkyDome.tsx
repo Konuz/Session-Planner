@@ -25,8 +25,8 @@ import { loadBoundaries, type BoundaryLine } from '../lib/constellationBoundarie
 import { FREE_ROAM_LABEL, isField } from '../lib/fieldTarget'
 import { fmtNum, fmtTime } from '../lib/format'
 import { frameCorners, gnomonicInverse } from '../lib/framing'
-import { SURVEYS } from '../lib/hips'
-import { catalogStarsOpacity, skyLookSurvey } from '../lib/hipsSky'
+import { SURVEYS, type SurveyId } from '../lib/hips'
+import { GAIA_BRIGHT_STARS_MAG, skyLookSurvey } from '../lib/hipsSky'
 import { horizonAltitude } from '../lib/horizon'
 import { altitudeTrack, localHourTicks, nightGrid } from '../lib/night'
 import { loadOutlines, pointInOutline, polygonArea, type Outline } from '../lib/outlines'
@@ -74,7 +74,9 @@ export function LayersIcon({ filled }: { filled: boolean }) {
 }
 
 const MIN_FOV = 4
-const NSNS_NARROWBAND_MIN_FOV = 0.5
+// Przeglądy z kafelkami drobniejszymi niż rząd 5 (NSNS OHS: rząd 6, mapa gwiazd Gaia DR4: rząd 8) pozwalają na bliższe pole.
+const DEEP_MIN_FOV = 0.5
+const minFovFor = (survey: SurveyId | null) => (survey === 'nsnsOhs' || survey === 'gaiaDr4Stars' ? DEEP_MIN_FOV : MIN_FOV)
 
 const reducedMotion = () => typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches
 const easeInOut = (x: number) => (x < 0.5 ? 4 * x * x * x : 1 - (-2 * x + 2) ** 3 / 2)
@@ -479,11 +481,11 @@ export function SkyDome({ playing = false }: Props) {
     const nsnsShown = !!nsnsSky?.ready()
     // Granica pokrycia przeglądu (NSNS −16°, Gaia −90°: całe niebo bez gwiazd katalogu i smugi Drogi Mlecznej).
     const coverDec = skySurvey ? SURVEYS[skySurvey].minDecDeg : 90
-    // Mapa Gaia DR4 nie rozdziela gwiazd: przy zbliżeniu gwiazdy katalogu wracają na całym niebie, z przenikaniem
-    // i z poświatą jasnych gwiazd jak na domyślnym niebie (bez niej giną na szarym tle mapy).
-    const starsOver = nsnsShown && skySurvey === 'gaiaDr4v2' ? catalogStarsOpacity(206264.806 / proj.scale) : 0
-    const hideStarsZ = nsnsShown && !starsOver ? Math.sin(coverDec * DEG) : 2
-    starGL.current?.draw(proj.eqToView, zen, proj, size.w, size.h, dpr, magLimit, starsOver ? bright * starsOver : bright, hideStarsZ, !skySurvey || starsOver > 0)
+    // Mapa gwiazd Gaia DR4 nasyca się przy jasnych gwiazdach: gwiazdy katalogu do GAIA_BRIGHT_STARS_MAG zostają nad nią
+    // na całym niebie, z poświatą jak na domyślnym niebie (bez niej giną na szarym tle mapy).
+    const gaiaOver = nsnsShown && skySurvey === 'gaiaDr4Stars'
+    const hideStarsZ = nsnsShown && !gaiaOver ? Math.sin(coverDec * DEG) : 2
+    starGL.current?.draw(proj.eqToView, zen, proj, size.w, size.h, dpr, gaiaOver ? Math.min(magLimit, GAIA_BRIGHT_STARS_MAG) : magLimit, bright, hideStarsZ, !skySurvey || gaiaOver)
     // Moje zdjęcia nad gwiazdami, pod całą nakładką (kontury na wierzchu); jasność niezależna od pory dnia.
     if (starGL.current && showOwnPhotos) {
       photoLayer.current?.draw({ proj, horMatrix, horizon, width: size.w, height: size.h, dpr, opacity: ownPhotosOpacity, selectedId: selected?.id ?? null, allowDecode: !playing })
@@ -1240,7 +1242,7 @@ export function SkyDome({ playing = false }: Props) {
       if (p && touchPts.current.size >= 2) {
         const [a, b] = touchPts.current.values()
         anim.current = null
-        const minFov = skySurvey === 'nsnsOhs' ? NSNS_NARROWBAND_MIN_FOV : MIN_FOV
+        const minFov = minFovFor(skySurvey)
         scheduleView(pinchedView(p.view, p.start, twoFingers(a, b), radius, minFov))
         return
       }
@@ -1300,7 +1302,7 @@ export function SkyDome({ playing = false }: Props) {
   const setFov = (target: number) => {
     anim.current = null
     const base = pendingView.current ?? viewRef.current
-    const minFov = skySurvey === 'nsnsOhs' ? NSNS_NARROWBAND_MIN_FOV : MIN_FOV
+    const minFov = minFovFor(skySurvey)
     scheduleView(clampFov(base, target, minFov))
   }
 

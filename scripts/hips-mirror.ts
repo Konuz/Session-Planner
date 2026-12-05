@@ -1,12 +1,12 @@
-// Pełna kopia zestawów HiPS NSNS w buforze pośrednika (`HIPS_CACHE_DIR`, domyślnie scripts/.cache/hips-proxy):
-// po niej kopuła, kadrowanie i miniatury nie czekają na serwer autora, a pośrednik nie pyta go wcale.
-// Użycie: node scripts/hips-mirror.ts [nsns-tc8] [nsns-rgb8] [nsns-ohs8]  (bez argumentów: wszystkie).
+// Pełna kopia zestawów HiPS w buforze pośrednika (`HIPS_CACHE_DIR`, domyślnie scripts/.cache/hips-proxy):
+// po niej kopuła, kadrowanie i miniatury nie czekają na źródło, a pośrednik nie pyta go wcale.
+// Użycie: node scripts/hips-mirror.ts [nsns-tc8] [nsns-rgb8] [nsns-ohs8] [gaia-dr4-rgb8]  (bez argumentów: zestawy NSNS;
+// Gaia DR4 tylko po podaniu nazwy: ok. 1 mln kafelków i ok. 22 GB, potem Allsky: node scripts/hips-allsky.ts gaia-dr4-rgb8).
 // Przerwane uruchomienie można powtórzyć: gotowe kafelki są czytane z dysku.
-import { createHipsStore, HIPS_SETS, mirrorSet } from '../server/hipsProxy.ts'
+import { createHipsStore, defaultMirrorSets, HIPS_SETS, mirrorSet } from '../server/hipsProxy.ts'
 
-// Zestawy bez źródła w sieci (mapa Gaia DR4) powstają lokalnie: node scripts/gaia-dr4-hips.ts.
-const mirrored = Object.keys(HIPS_SETS).filter((s) => HIPS_SETS[s].url)
-const sets = process.argv.slice(2).length ? process.argv.slice(2) : mirrored
+const mirrored = Object.keys(HIPS_SETS)
+const sets = process.argv.slice(2).length ? process.argv.slice(2) : defaultMirrorSets()
 const unknown = sets.filter((s) => !mirrored.includes(s))
 if (unknown.length) {
   console.error(`Nieznane zestawy: ${unknown.join(', ')}. Dostępne: ${mirrored.join(', ')}`)

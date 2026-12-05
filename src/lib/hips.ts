@@ -4,8 +4,10 @@
 import { DEG, normDeg } from './astro'
 import { healpixFaceXY, nestIndex } from './healpix'
 
-export type SurveyId = 'dss2' | 'nsns' | 'nsnsRgb' | 'nsnsOhs' | 'gaiaDr4v2'
+export type SurveyId = 'dss2' | 'nsns' | 'nsnsRgb' | 'nsnsOhs' | 'gaiaDr4Stars'
 export type ImageMode = 'color' | 'red' | 'swap-rb'
+/** Układ siatki HEALPix przeglądu (`hips_frame`): równikowy J2000 albo galaktyczny. */
+export type HipsFrame = 'equatorial' | 'galactic'
 
 export interface Survey {
   id: SurveyId
@@ -16,6 +18,8 @@ export interface Survey {
   mirrors: string[]
   /** Limit czasu na nagłówki kafelka [ms]; domyślnie `TILE_TIMEOUT_MS` (szybkie przejście do następnego lustra). */
   timeoutMs?: number
+  /** Domyślnie równikowy; galaktyczny obsługuje tylko kopuła (`hipsSky.ts`). */
+  frame?: HipsFrame
 }
 
 export const SURVEYS: Record<SurveyId, Survey> = {
@@ -65,17 +69,19 @@ export const SURVEYS: Record<SurveyId, Survey> = {
     mirrors: ['/api/hips/nsns-ohs8'],
     timeoutMs: 20000,
   },
-  // Barwna mapa Drogi Mlecznej z Gaia DR4 (ESA/Gaia/DPAC, CC BY-SA 3.0 IGO): obraz ESA 16000 × 8000 (rzut CAR, 81″/px)
-  // rozjaśniony i przerzutowany na kafelki skryptem `scripts/gaia-dr4-hips.ts`, podawany z dysku przez pośrednika; piksel
-  // rzędu 3 to 51,5″. To światło gwiazd: bez mgławic emisyjnych, pył widać tylko jako cień. Identyfikator z wersją, bo jest
-  // kluczem Cache Storage: inne kafelki zestawu wymagają nowego.
-  gaiaDr4v2: {
-    id: 'gaiaDr4v2',
-    label: 'Gaia DR4',
-    credit: 'ESA/Gaia/DPAC · CC BY-SA 3.0 IGO',
-    maxOrder: 3,
+  // Gaia DR4 star map z ESASky (S. Moreira, A. Moitinho, Uniwersytet Lizboński; ESA/Gaia/DPAC, CC BY-SA 3.0 IGO): gwiazdy
+  // katalogu `gaia_source` narysowane jak na zdjęciu (barwa z BP/G/RP, jasność z G), rząd 8 (1,6″/px), siatka HEALPix
+  // w układzie galaktycznym. Przez pośrednika (`server/hipsProxy.ts`, JPEG 4:4:4); Allsky składa `scripts/hips-allsky.ts`.
+  // Bez mgławic emisyjnych, pył widać tylko jako cień. Identyfikator jest kluczem Cache Storage: inne kafelki wymagają nowego.
+  gaiaDr4Stars: {
+    id: 'gaiaDr4Stars',
+    label: 'Gaia DR4 star map',
+    credit: 'S. Moreira, A. Moitinho · ESA/Gaia/DPAC · CC BY-SA 3.0 IGO',
+    maxOrder: 8,
     minDecDeg: -90,
-    mirrors: ['/api/hips/gaia-dr4-v2'],
+    frame: 'galactic',
+    mirrors: ['/api/hips/gaia-dr4-rgb8'],
+    timeoutMs: 20000,
   },
 }
 
@@ -137,6 +143,7 @@ export interface TilePixels {
 }
 
 export function layoutTan(req: TanRequest, survey: Survey): TanLayout {
+  if (survey.frame === 'galactic') throw new Error(`${survey.id}: składanie TAN nie obsługuje przeglądu w układzie galaktycznym`)
   const W = req.sizePx
   const tileOfPixel = new Int32Array(W * W)
   const colRow = new Uint32Array(W * W)

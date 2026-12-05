@@ -29,6 +29,9 @@ describe('HiPS', () => {
     expect(l.tileOfPixel.every((t) => t >= 0)).toBe(true)
     expect(l.tiles.length).toBeLessThanOrEqual(16)
   })
+  it('przegląd w układzie galaktycznym: składanie TAN odmawia zamiast rysować złe kafelki', () => {
+    expect(() => layoutTan({ raDeg: 100, decDeg: 0, fovDeg: 2, sizePx: 50, order: 5 }, { ...SURVEYS.nsns, frame: 'galactic' })).toThrow('galaktyczny')
+  })
   it('NSNS: piksele na południe od −16° poza pokryciem', () => {
     const l = layoutTan({ raDeg: 100, decDeg: -16, fovDeg: 2, sizePx: 200, order: 6 }, SURVEYS.nsns)
     expect(l.tileOfPixel[0 * 200 + 100]).toBeGreaterThanOrEqual(0) // górny wiersz, δ ≈ −15°

@@ -1,23 +1,32 @@
-// Pośrednik kafelków HiPS Northern Sky Narrowband Survey (S. Ziegenbalg, CC BY-NC-SA 4.0). Jedynym źródłem jest
-// prywatny serwer autora (lustra CDS z MocServer zwracają 404), a kafelki PNG mają 650–800 KB. Każdy kafelek pobieramy
-// raz, przekodowujemy do JPEG (ok. 9× mniej; przezroczystość poza pokryciem staje się czernią) i trzymamy na dysku.
-// Status HiPS „clonable” pozwala na taką kopię; przekodowane kafelki zostają na tej samej licencji. `mirrorSet`
-// (skrypt `scripts/hips-mirror.ts`) pobiera cały zestaw z góry; znacznik `mirror-complete.json` w katalogu zestawu
-// mówi pośrednikowi, że brak pliku na dysku to brak kafelka, bez pytania źródła. Zestaw bez źródła (barwna mapa Gaia DR4)
-// powstaje na dysku skryptem `scripts/gaia-dr4-hips.ts`.
+// Pośrednik kafelków HiPS Northern Sky Narrowband Survey (S. Ziegenbalg, CC BY-NC-SA 4.0) i mapy gwiazd Gaia DR4 (ESASky).
+// Źródło NSNS to prywatny serwer autora (lustra CDS z MocServer zwracają 404), a kafelki PNG mają 650–800 KB. Każdy
+// kafelek pobieramy raz, przekodowujemy do JPEG (ok. 9× mniej; przezroczystość poza pokryciem staje się czernią) i trzymamy
+// na dysku. Status HiPS „clonable”/„clonableOnce” pozwala na taką kopię; przekodowane kafelki zostają na tej samej licencji.
+// `mirrorSet` (skrypt `scripts/hips-mirror.ts`) pobiera cały zestaw z góry; znacznik `mirror-complete.json` w katalogu
+// zestawu mówi pośrednikowi, że brak pliku na dysku to brak kafelka, bez pytania źródła.
 import { access, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import sharp from 'sharp'
 
-/** Zestawy kafelków; bez `url` zestaw jest tylko na dysku, a brak pliku to 404 bez pytania sieci. */
-export const HIPS_SETS: Record<string, { url?: string; maxOrder: number }> = {
+/**
+ * Zestawy kafelków ze źródłem w sieci. `fullChroma`: JPEG bez podpróbkowania barw (4:4:4), bo przy 4:2:0 gwiazdy o boku
+ * 1–2 pikseli tracą kolor. `mirrorByName`: pełna kopia tylko po podaniu nazwy zestawu.
+ */
+export const HIPS_SETS: Record<string, { url: string; maxOrder: number; fullChroma?: boolean; mirrorByName?: boolean }> = {
   'nsns-tc8': { url: 'https://www.simg.de/nebulae3/dr0_1/tc8', maxOrder: 5 },
   'nsns-rgb8': { url: 'https://www.simg.de/nebulae3/dr0_2/rgb8', maxOrder: 5 },
   'nsns-ohs8': { url: 'https://www.simg.de/nebulae3/dr0_2/ohs8', maxOrder: 6 },
-  // Barwna mapa Gaia DR4 (ESA/Gaia/DPAC, CC BY-SA 3.0 IGO) rozjaśniona i przerzutowana na HiPS przez `scripts/gaia-dr4-hips.ts`.
-  'gaia-dr4-v2': { maxOrder: 3 },
+  // Gaia DR4 star map (S. Moreira, A. Moitinho; ESA/Gaia/DPAC, CC BY-SA 3.0 IGO) z ESASky: gwiazdy katalogu narysowane
+  // jak na zdjęciu, rząd 8 (1,6″/px), układ galaktyczny, PNG bez Allsky (składa je `scripts/hips-allsky.ts`).
+  // Pełna kopia to ok. 1 mln kafelków, ok. 100 GB pobrania i ok. 22 GB na dysku.
+  'gaia-dr4-rgb8': { url: 'https://skies.esac.esa.int/Gaia/dr4/RGB', maxOrder: 8, fullChroma: true, mirrorByName: true },
+}
+
+/** Zestawy pełnej kopii `scripts/hips-mirror.ts` bez argumentów. */
+export function defaultMirrorSets(): string[] {
+  return Object.keys(HIPS_SETS).filter((s) => !HIPS_SETS[s].mirrorByName)
 }
 /** Katalog bufora na dysku; domyślnie `scripts/.cache/hips-proxy` (poza git). */
 export type HipsProxyEnv = { HIPS_CACHE_DIR?: string }
@@ -28,6 +37,8 @@ const MAX_UPSTREAM_BYTES = 16 << 20
 const UPSTREAM_TIMEOUT_MS = 30000
 // Uprzejmość wobec serwera autora: najwyżej tyle równoczesnych pobrań.
 const MAX_UPSTREAM = 4
+// Tyle kafelków jednego rzędu pełnej kopii naraz w kolejce.
+const MIRROR_BATCH = 2000
 
 export type HipsTilePath = { set: string; order: number; npix: number | 'allsky' }
 
@@ -93,7 +104,7 @@ export function createHipsStore(env: HipsProxyEnv = process.env as HipsProxyEnv,
     const cached = await readFile(file).catch(() => null)
     if (cached && cached.length > 0) return cached
     const { url } = HIPS_SETS[tile.set]
-    if (!url || await access(join(dir, tile.set, MIRROR_MARKER)).then(() => true, () => false)) return null
+    if (await access(join(dir, tile.set, MIRROR_MARKER)).then(() => true, () => false)) return null
     const release = await slot()
     let png: Buffer
     try {
@@ -102,7 +113,8 @@ export function createHipsStore(env: HipsProxyEnv = process.env as HipsProxyEnv,
       if (!response.ok) { void response.body?.cancel().catch(() => {}); throw new Error(`HTTP ${response.status}`) }
       png = await readBytes(response, MAX_UPSTREAM_BYTES)
     } finally { release() }
-    const jpeg = await sharp(png).flatten({ background: '#000' }).jpeg({ quality: 85, mozjpeg: true }).toBuffer()
+    const chroma = HIPS_SETS[tile.set].fullChroma ? { chromaSubsampling: '4:4:4' } : {}
+    const jpeg = await sharp(png).flatten({ background: '#000' }).jpeg({ quality: 85, mozjpeg: true, ...chroma }).toBuffer()
     await mkdir(dirname(file), { recursive: true })
     const temp = `${file}.${process.pid}.${Date.now()}.tmp`
     await writeFile(temp, jpeg)
@@ -118,7 +130,8 @@ export function createHipsStore(env: HipsProxyEnv = process.env as HipsProxyEnv,
       if (missing.has(key)) return null
       let pending = inFlight.get(key)
       if (!pending) {
-        pending = fetchTile(tile, rel).then((jpeg) => { if (!jpeg) missing.add(key); return jpeg }).finally(() => inFlight.delete(key))
+        // Brak Allsky bez pamięci: źródło mapy Gaia go nie ma, a złożony skryptem plik ma być widoczny bez restartu.
+        pending = fetchTile(tile, rel).then((jpeg) => { if (!jpeg && tile.npix !== 'allsky') missing.add(key); return jpeg }).finally(() => inFlight.delete(key))
         inFlight.set(key, pending)
       }
       return pending
@@ -135,7 +148,6 @@ export interface MirrorProgress { order: number | 'allsky'; done: number; total:
  */
 export async function mirrorSet(store: HipsStore, set: string, onProgress: (p: MirrorProgress) => void = () => {}): Promise<{ tiles: number; missing: number; failed: number }> {
   const { url, maxOrder } = HIPS_SETS[set]
-  if (!url) throw new Error(`${set}: zestaw bez źródła w sieci`)
   const totals = { tiles: 0, missing: 0, failed: 0 }
   const fetchWithRetry = async (tile: HipsTilePath): Promise<Buffer | null | 'failed'> => {
     for (let attempt = 1; ; attempt++) {
@@ -150,7 +162,8 @@ export async function mirrorSet(store: HipsStore, set: string, onProgress: (p: M
     const next: number[] = []
     let done = 0
     const counts = { tiles: 0, missing: 0, failed: 0 }
-    await Promise.all(level.map(async (npix) => {
+    // Paczkami: rząd 8 ma 786 tys. kafelków, a jedno `Promise.all` na całość trzymałoby tyle odczytów dysku naraz.
+    for (let start = 0; start < level.length; start += MIRROR_BATCH) await Promise.all(level.slice(start, start + MIRROR_BATCH).map(async (npix) => {
       const result = await fetchWithRetry({ set, order, npix })
       if (result === 'failed') counts.failed++
       else if (result) {
@@ -182,8 +195,8 @@ export function createHipsProxy(env: HipsProxyEnv = process.env as HipsProxyEnv,
     if (!tile) { res.writeHead(404).end(); return }
     let jpeg: Buffer | null
     try { jpeg = await store.load(tile) } catch { if (!res.headersSent) res.writeHead(502, { 'Cache-Control': 'no-store' }).end(); return }
-    // Zestaw lokalny pokrywa całe niebo: brak pliku znaczy, że kafelków jeszcze nie wygenerowano, więc bez buforowania.
-    if (!jpeg) { res.writeHead(404, { 'Cache-Control': HIPS_SETS[tile.set].url ? 'public, max-age=86400' : 'no-store' }).end(); return }
+    // Brak Allsky to zwykle plik jeszcze niezłożony (`scripts/hips-allsky.ts`), więc bez buforowania.
+    if (!jpeg) { res.writeHead(404, { 'Cache-Control': tile.npix === 'allsky' ? 'no-store' : 'public, max-age=86400' }).end(); return }
     // Wydanie danych się nie zmienia; nowe wydanie dostanie nowy zestaw (np. dr0_3), więc długi czas buforowania.
     res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Content-Length': jpeg.length, 'Cache-Control': 'public, max-age=2592000' })
     res.end(req.method === 'HEAD' ? undefined : jpeg)

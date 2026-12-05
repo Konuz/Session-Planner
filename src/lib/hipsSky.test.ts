@@ -1,22 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import { DEG, unitVector, type Mat3, type Vec3 } from './astro'
 import { healpixFaceXY, nestIndex, nestToFaceXY } from './healpix'
-import { allskyUvRect, catalogStarsOpacity, coverageEdgeZ, detailOrder, isSkyLook, skyLookSurvey, tileMesh, tileView, visibleTiles } from './hipsSky'
-import { viewMatrix } from './projection'
+import { allskyUvRect, coverageEdgeZ, detailOrder, isSkyLook, skyLookSurvey, tileMesh, tileView, visibleTiles } from './hipsSky'
+import { projectionScale, viewMatrix } from './projection'
 
 const toRaDec = (v: ArrayLike<number>, i = 0): [number, number] => [((Math.atan2(v[i + 1], v[i]) / DEG) + 360) % 360, Math.asin(v[i + 2]) / DEG]
 
 describe('kopuła NSNS', () => {
-  it('gwiazdy katalogu nad mapą Gaia: brak przy szerokim polu, pełne przy zbliżeniu poniżej piksela kafelka', () => {
-    // Piksel kafelka rzędu 3: 51,5″.
-    expect(catalogStarsOpacity(400)).toBe(0)
-    expect(catalogStarsOpacity(162 + 0.1)).toBe(0)
-    expect(catalogStarsOpacity(81 * Math.SQRT2)).toBeCloseTo(0.5, 2)
-    expect(catalogStarsOpacity(81 - 0.1)).toBe(1)
-    expect(catalogStarsOpacity(14)).toBe(1)
-    expect(catalogStarsOpacity(90)).toBeGreaterThan(catalogStarsOpacity(120))
-  })
-
   it('siatka kafelka: u to kolumna (y ściany), v to wiersz (x ściany), jak w obrazie kafelka HiPS', () => {
     const order = 3
     const [face, ix0, iy0] = healpixFaceXY(order, 314.7, 44.3)
@@ -91,7 +81,7 @@ describe('kopuła NSNS', () => {
     expect(isSkyLook('dss2')).toBe(false)
     expect(nestToFaceXY(3, 767)).toEqual([11, 7, 7])
     expect(isSkyLook('gaia')).toBe(true)
-    expect(skyLookSurvey('gaia')).toBe('gaiaDr4v2')
+    expect(skyLookSurvey('gaia')).toBe('gaiaDr4Stars')
   })
 
   it('brzeg pokrycia: pas ±0,5° wokół granicy, a przegląd całego nieba bez wygaszania', () => {
@@ -103,4 +93,86 @@ describe('kopuła NSNS', () => {
     expect(south0).toBeLessThan(south1)
     expect(south1).toBeLessThan(-1)
   })
+})
+
+describe('układ galaktyczny kafelków', () => {
+  const near = (v: ArrayLike<number>, i: number, ra: number, dec: number) => {
+    const [x, y, z] = unitVector(ra, dec)
+    return Math.acos(Math.min(1, v[i] * x + v[i + 1] * y + v[i + 2] * z)) / DEG
+  }
+
+  it('kafelek rzędu 8 przy l = 0°, b = 0° leży w centrum Galaktyki (J2000)', () => {
+    const [face, ix, iy] = healpixFaceXY(8, 0, 0)
+    const mesh = tileMesh(8, nestIndex(8, face, ix, iy), 2, undefined, 'galactic')
+    expect(near(mesh.dirs, 4 * 3, 266.405, -28.936)).toBeLessThan(0.2)
+  })
+
+  it('kafelek przy b = 90° leży przy biegunie N Galaktyki (J2000)', () => {
+    const [face, ix, iy] = healpixFaceXY(8, 0, 90)
+    const mesh = tileMesh(8, nestIndex(8, face, ix, iy), 2, undefined, 'galactic')
+    expect(near(mesh.dirs, 4 * 3, 192.859, 27.128)).toBeLessThan(0.2)
+  })
+
+  it('kafelki w polu przy centrum Galaktyki: kafelek l = 0°, b = 0° tylko w układzie galaktycznym', () => {
+    const centre = unitVector(266.4, -28.9)
+    const view = tileView({
+      eqToView: viewMatrix({ azDeg: 266.4, altDeg: -28.9, fovDeg: 4 }), scale: Math.SQRT2 / (2 * Math.tan(2 * DEG / 2)),
+      width: 2, height: 2, cx: 1, cy: 1,
+    })
+    const [face, ix, iy] = healpixFaceXY(5, 0, 0)
+    const npix = nestIndex(5, face, ix, iy)
+    expect(visibleTiles(5, view, centre, -90, 'galactic')).toContain(npix)
+    expect(visibleTiles(5, view, centre, -90)).not.toContain(npix)
+  })
+})
+
+describe('kafelki w polu na rzędach > 5 (zejście od rodziców)', () => {
+  // M11, ekran 1200 × 800 px, pole `fovDeg` na szerokość.
+  const m11 = (fovDeg: number) => {
+    const eqToView = viewMatrix({ azDeg: 282.77, altDeg: -6.27, fovDeg })
+    const viewport = { eqToView, width: 1200, height: 800, cx: 600, cy: 400, scale: projectionScale(fovDeg, 600) }
+    return { viewport, view: tileView(viewport), zenith: unitVector(282.77, -6.27) }
+  }
+  // Środek kafelka (wierzchołek 4 siatki 2 × 2) w prostokącie ekranu, tak jak liczy go `tileView`.
+  const centreOnScreen = (order: number, p: number, frame: 'equatorial' | 'galactic', vp: ReturnType<typeof m11>['viewport']) => {
+    const d = tileMesh(order, p, 2, undefined, frame).dirs
+    const [x, y, z] = [d[12], d[13], d[14]]
+    const m = vp.eqToView
+    const depth = 1 + m[6] * x + m[7] * y + m[8] * z
+    if (depth <= 0) return false
+    const px = (2 * vp.scale * (m[0] * x + m[1] * y + m[2] * z)) / depth
+    const py = (2 * vp.scale * (m[3] * x + m[4] * y + m[5] * z)) / depth
+    return px >= -vp.cx && px <= vp.width - vp.cx && py >= -(vp.height - vp.cy) && py <= vp.cy
+  }
+
+  it('rząd 8 liczy się szybko (bez siatki 786 tys. kafelków)', () => {
+    const { view, zenith } = m11(2)
+    const start = performance.now()
+    const tiles = visibleTiles(8, view, zenith, -90, 'galactic')
+    expect(performance.now() - start).toBeLessThan(100)
+    expect(tiles.length).toBeGreaterThan(0)
+  })
+
+  it('każdy kafelek rzędu 7 i 8 ze środkiem na ekranie jest na liście, a lista jest krótka', () => {
+    for (const frame of ['equatorial', 'galactic'] as const) {
+      for (const fovDeg of [2, 0.6]) {
+        const { viewport, view, zenith } = m11(fovDeg)
+        const tiles7 = new Set(visibleTiles(7, view, zenith, -90, frame))
+        expect(tiles7.size, `${frame} ${fovDeg}° rząd 7`).toBeLessThan(200)
+        for (let p = 0; p < 12 * 4 ** 7; p++) {
+          if (centreOnScreen(7, p, frame, viewport)) expect(tiles7.has(p), `${frame} ${fovDeg}° rząd 7: ${p}`).toBe(true)
+        }
+        const tiles8 = new Set(visibleTiles(8, view, zenith, -90, frame))
+        expect(tiles8.size, `${frame} ${fovDeg}° rząd 8`).toBeLessThan(200)
+        const [cx, cy, cz] = unitVector(282.77, -6.27)
+        for (let q = 0; q < 12 * 4 ** 6; q++) {
+          const d = tileMesh(6, q, 2, undefined, frame).dirs
+          if (d[12] * cx + d[13] * cy + d[14] * cz < Math.cos(3 * DEG)) continue
+          for (let p = q * 16; p < q * 16 + 16; p++) {
+            if (centreOnScreen(8, p, frame, viewport)) expect(tiles8.has(p), `${frame} ${fovDeg}° rząd 8: ${p}`).toBe(true)
+          }
+        }
+      }
+    }
+  }, 60_000)
 })

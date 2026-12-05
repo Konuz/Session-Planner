@@ -241,7 +241,7 @@ export function LayersMenu({ threeD = false, settings, typeCounts = [], defaultO
                 {lookSurvey && (
                   <span className="layers-note">
                     {lookSurvey.credit}.{' '}
-                    {lookSurvey.minDecDeg > -90 ? `Na południe od ${String(lookSurvey.minDecDeg).replace('-', '−')}° gwiazdy katalogu.` : 'Mapa światła gwiazd: bez mgławic emisyjnych.'}
+                    {lookSurvey.minDecDeg > -90 ? `Na południe od ${String(lookSurvey.minDecDeg).replace('-', '−')}° gwiazdy katalogu.` : 'Gwiazdy Gaia, najjaśniejsze (do 2 mag) z katalogu aplikacji; bez mgławic emisyjnych.'}
                   </span>
                 )}
                 <span className="label">Wygląd nieba</span>

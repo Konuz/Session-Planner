@@ -104,7 +104,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-it.each([['nsns', false], ['gaiaDr4v2', true]] as const)('przegląd %s przy biegunie południowym: kafelki pobierane = %s', (id, expected) => {
+it.each([['nsns', false], ['gaiaDr4Stars', true]] as const)('przegląd %s przy biegunie południowym: kafelki pobierane = %s', (id, expected) => {
   const sky = setup(SURVEYS[id])
   const calls = vi.mocked(fetchTile).mockClear().mock.calls
   try {

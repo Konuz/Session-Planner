@@ -14,7 +14,7 @@ export function Thumb({ object, className = 'thumb', style, fovDeg, sizePx, foll
   const photoKey = useOwnPhotoKey(object)
   const own = useStore((s) => s.ownPhotos[photoKey])
   const ownId = own?.shown ? own.photoId : ''
-  // Mapa Gaia DR4 (piksel 81″) nie nadaje się na miniaturę obiektu: wtedy DSS2, jak przy domyślnym niebie.
+  // Mapy gwiazd Gaia DR4 (siatka galaktyczna) składanie miniatur nie obsługuje: wtedy DSS2, jak przy domyślnym niebie.
   const source = useStore((s) => followSkySurvey ? (s.skyLook === 'default' || s.skyLook === 'gaia' ? 'dss2' : s.skyLook) : s.thumbSource)
   // Po oznaczeniu, nie indeksie: wszystkie swobodne pola mają indeks −1.
   const key = `${object.id}:${fovDeg ?? ''}:${sizePx ?? ''}:${ownId}:${source}:${followSkySurvey}`

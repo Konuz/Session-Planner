@@ -199,7 +199,7 @@ Further deployment notes (in Polish) are in [`docs/uruchomienie.md`](docs/urucho
 | `npm run typecheck` | Runs `tsc --noEmit` across `src`, `server`, and `scripts`. |
 | `npm run build:data` | Rebuilds `public/data/` and `src/lib/constellations.ts` from upstream catalogs cached in `scripts/.cache/` (single stage, e.g. `node scripts/build-data.ts sky`; stages: `catalog`, `sky`, `outlines`, `milkyway`, `hips`). |
 | `npm run setup:skyshot` | Clones and compiles `tracker-skyshot` and fetches Gaia DR3 astrometric indexes into `scripts/.cache/`. |
-| `node scripts/hips-mirror.ts` | Mirrors NSNS HiPS sets (`nsns-tc8`, `nsns-rgb8`, `nsns-ohs8`) to `HIPS_CACHE_DIR` and writes `mirror-complete.json`. OHS and SHO share `nsns-ohs8`. |
+| `node scripts/hips-mirror.ts` | Mirrors NSNS HiPS sets (`nsns-tc8`, `nsns-rgb8`, `nsns-ohs8`) to `HIPS_CACHE_DIR` and writes `mirror-complete.json`. OHS and SHO share `nsns-ohs8`. The Gaia DR4 star map (`gaia-dr4-rgb8`, about 100 GB to download, 22 GB on disk) is mirrored only when named; then `node scripts/hips-allsky.ts gaia-dr4-rgb8` composes its Allsky image. |
 
 ---
 
@@ -305,7 +305,7 @@ Thumbnails, framing mosaics, and sky-dome photography stream from **HiPS (IVOA)*
 | :--- | :--- | :--- |
 | **DSS2 Color** (mirrors: ESA ESASky, STScI/MAST, CSIRO CASDA, CDS Alasky) | **STScI / NASA / ESA / POSS-II / UKSTU / AAO / Caltech / ROE** | Educational, research, and non-commercial use with attribution to **ESA/MAST/STScI** ([STScI DSS copyright](https://archive.stsci.edu/dss/copyright.html)) |
 | **Northern Sky Narrowband Survey (NSNS)** — DR0.1 true color (`tc8`), DR0.2 continuum without Hα (`rgb8`), and DR0.2 OHS/SHO (`ohs8`, up to order 6 or 6.4″/px) | **Stefan Ziegenbalg** ([www.simg.de](https://www.simg.de/nebulae3/)) | **CC BY-NC-SA 4.0**. Marked `clonable`; cached and JPEG-transcoded by `server/hipsProxy.ts` under the same license with on-screen credit. |
-| **Gaia DR4 Milky Way in full colour** ([ESA image](https://www.esa.int/media/about-us/directorates/science/gaia/the-milky-way-in-full-colour-from-gaia-s-data-release-4), 16000 × 8000 Cartesian projection in Galactic coordinates; test sky-dome look) | **ESA/Gaia/DPAC**; acknowledgements: **Sandro Moreira, André Moitinho** (Faculty of Sciences of the University of Lisbon), **Gaia Archive Visualisation Service (GAVS)** | **CC BY-SA 3.0 IGO**. Changed: brightened (levels 3–210, gamma 0.8) and reprojected locally into HiPS tiles up to order 3 (51.5″/px) by `scripts/gaia-dr4-hips.ts`; the tiles are shared under the same license and served from disk by `server/hipsProxy.ts` with on-screen credit. |
+| **Gaia DR4 star map** ([ESASky HiPS](https://skies.esac.esa.int/Gaia/dr4/RGB), Gaia DR4 `gaia_source` stars rendered as an image, HEALPix order 8 in Galactic coordinates; sky-dome look) | **Sandro Moreira, André Moitinho** (Faculty of Sciences of the University of Lisbon); **ESA/Gaia/DPAC** | **CC BY-SA 3.0 IGO**. Changed: PNG tiles re-encoded to JPEG (quality 85, no chroma subsampling) and an Allsky image composed from order-3 tiles by `scripts/hips-allsky.ts`; served from disk by `server/hipsProxy.ts` under the same license, with on-screen credit. |
 
 OHS maps [O III], Hα, and [S II] to red, green, and blue, respectively. SHO swaps red and blue to make [S II] structures more prominent. Both palettes are available on the sky dome and framing canvas and use the same `nsns-ohs8` mirror.
 

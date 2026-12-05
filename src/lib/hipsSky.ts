@@ -1,9 +1,9 @@
 // Wygląd nieba na kopule: domyślny (Droga Mleczna z konturów i gwiazdy katalogu) albo przegląd z kafelków HiPS (NSNS,
-// mapa strumienia Gaia). Tu tylko geometria bez WebGL: dobór rzędu do skali ekranu, kafelki w polu widzenia i siatki kafelków
+// mapa gwiazd Gaia DR4). Tu tylko geometria bez WebGL: dobór rzędu do skali ekranu, kafelki w polu widzenia i siatki kafelków
 // (kierunki J2000 + współrzędne tekstury); rzut stereograficzny liczy shader warstwy (`hipsSkyGL.ts`), jak dla gwiazd.
-import { DEG, type Mat3, type Vec3 } from './astro'
+import { DEG, EQ_TO_GAL, mulVec, transpose, type Mat3, type Vec3 } from './astro'
 import { faceXYToVec, nestToFaceXY } from './healpix'
-import { tileOrderFor, tilePixelArcsec, type SurveyId } from './hips'
+import { tileOrderFor, tilePixelArcsec, type HipsFrame, type SurveyId } from './hips'
 
 export type SkyLook = 'default' | 'nsns' | 'nsnsRgb' | 'nsnsOhs' | 'nsnsSho' | 'gaia'
 
@@ -14,7 +14,7 @@ export const SKY_LOOKS: { id: SkyLook; label: string; survey: SurveyId | null }[
   { id: 'nsnsRgb', label: 'NSNS bez Hα (DR0.2)', survey: 'nsnsRgb' },
   { id: 'nsnsOhs', label: 'NSNS OHS (DR0.2)', survey: 'nsnsOhs' },
   { id: 'nsnsSho', label: 'NSNS SHO (DR0.2)', survey: 'nsnsOhs' },
-  { id: 'gaia', label: 'Gaia DR4 (światło gwiazd)', survey: 'gaiaDr4v2' },
+  { id: 'gaia', label: 'Gaia DR4 (mapa gwiazd)', survey: 'gaiaDr4Stars' },
 ]
 
 export function skyLookSurvey(look: SkyLook): SurveyId | null {
@@ -33,18 +33,11 @@ export function coverageEdgeZ(minDecDeg: number): [number, number] {
   return minDecDeg <= -90 ? [-3, -2] : [Math.sin((minDecDeg - 0.5) * DEG), Math.sin((minDecDeg + 0.5) * DEG)]
 }
 
-/** Piksel obrazu ESA Gaia DR4 (16000 px na 360°), z którego powstały kafelki zestawu `gaia-dr4-v2`. */
-export const GAIA_DR4_SOURCE_ARCSEC = (360 * 3600) / 16000
-
 /**
- * Krycie gwiazd katalogu nad mapą Gaia DR4, która nie rozdziela gwiazd, przy skali ekranu [″/px]: 0 przy 2 pikselach
- * obrazu źródłowego na piksel ekranu i więcej (pole ok. 29° przy wysokości kopuły 680 px), 1 od 1 piksela (ok. 15°;
- * dalej obraz już tylko się rozmywa), między nimi liniowo w skali logarytmicznej.
+ * Gwiazdy katalogu jaśniejsze niż ta wielkość zostają nad mapą gwiazd Gaia DR4 przy każdym polu: Gaia nasyca się przy
+ * jasnych gwiazdach, więc w mapie ESA Syriusz to mała kropka.
  */
-export function catalogStarsOpacity(arcsecPerPx: number): number {
-  const t = 1 - Math.log2(arcsecPerPx / GAIA_DR4_SOURCE_ARCSEC)
-  return Math.max(0, Math.min(1, t))
-}
+export const GAIA_BRIGHT_STARS_MAG = 2
 
 /** Podkład z Allsky: kafelki rzędu 3 po 64 px, 27 w wierszu. */
 export const ALLSKY_ORDER = 3
@@ -95,55 +88,94 @@ interface TileGrid {
   maxRadiusDeg: number
 }
 
-const grids = new Map<number, TileGrid>()
+// Siatki po układzie i rzędzie (`galactic/8`).
+const grids = new Map<string, TileGrid>()
 
 const EDGE_SAMPLES = [[0, 0], [1, 0], [0, 1], [1, 1], [0.5, 0], [0, 0.5], [1, 0.5], [0.5, 1]]
 
-function tileGrid(order: number): TileGrid {
-  let grid = grids.get(order)
-  if (grid) return grid
+const GAL_TO_EQ = transpose(EQ_TO_GAL)
+
+/** Kierunek J2000 punktu (x, y) ściany HEALPix; w przeglądzie galaktycznym ściany leżą na sferze (l, b). */
+function tileDir(face: number, x: number, y: number, frame: HipsFrame): Vec3 {
+  const v = faceXYToVec(face, x, y)
+  return frame === 'galactic' ? mulVec(GAL_TO_EQ, v) : v
+}
+
+/** Środek kafelka (J2000) i największy kąt od niego do brzegu [°]. */
+function tileBounds(order: number, p: number, frame: HipsFrame): { c: Vec3; r: number } {
   const nside = 2 ** order
-  const n = 12 * nside * nside
+  const [face, ix, iy] = nestToFaceXY(order, p)
+  const c = tileDir(face, (ix + 0.5) / nside, (iy + 0.5) / nside, frame)
+  let minDot = 1
+  // Narożniki i środki boków: na rzędzie 0 boki kafelka są zakrzywione.
+  for (const [dx, dy] of EDGE_SAMPLES) {
+    const [x, y, z] = tileDir(face, (ix + dx) / nside, (iy + dy) / nside, frame)
+    minDot = Math.min(minDot, c[0] * x + c[1] * y + c[2] * z)
+  }
+  return { c, r: Math.acos(Math.max(-1, minDot)) / DEG }
+}
+
+function tileGrid(order: number, frame: HipsFrame): TileGrid {
+  const key = `${frame}/${order}`
+  let grid = grids.get(key)
+  if (grid) return grid
+  const n = 12 * 4 ** order
   grid = { centres: new Float64Array(n * 3), radiusDeg: new Float64Array(n), maxRadiusDeg: 0 }
   for (let p = 0; p < n; p++) {
-    const [face, ix, iy] = nestToFaceXY(order, p)
-    const c = faceXYToVec(face, (ix + 0.5) / nside, (iy + 0.5) / nside)
+    const { c, r } = tileBounds(order, p, frame)
     grid.centres.set(c, p * 3)
-    let minDot = 1
-    // Narożniki i środki boków: na rzędzie 0 boki kafelka są zakrzywione.
-    for (const [dx, dy] of EDGE_SAMPLES) {
-      const [x, y, z] = faceXYToVec(face, (ix + dx) / nside, (iy + dy) / nside)
-      minDot = Math.min(minDot, c[0] * x + c[1] * y + c[2] * z)
-    }
-    const r = Math.acos(Math.max(-1, minDot)) / DEG
     grid.radiusDeg[p] = r
     grid.maxRadiusDeg = Math.max(grid.maxRadiusDeg, r)
   }
-  grids.set(order, grid)
+  grids.set(key, grid)
   return grid
+}
+
+// Najgłębszy rząd skanowany w całości (12 288 kafelków); głębiej kafelki są dziećmi widocznych rodziców
+// (rząd 8 ma 786 432 kafelki, a sama jego siatka liczyła się ok. 1 s).
+const SCAN_MAX_ORDER = 5
+
+/**
+ * Kąt od środka widoku do środka kafelka [°] albo null, gdy kafelek o promieniu `r` nie wchodzi w prostokąt widoku,
+ * leży w całości na południe od `minDecDeg` albo w całości pod horyzontem.
+ */
+function tileDistance(x: number, y: number, z: number, r: number, view: ReturnType<typeof tileView>, zenith: Vec3, minDecDeg: number): number | null {
+  const { centre, radiusDeg } = view
+  const dot = x * centre[0] + y * centre[1] + z * centre[2]
+  const d = Math.acos(Math.max(-1, Math.min(1, dot))) / DEG
+  if (d > radiusDeg + r) return null
+  if (!view.intersectsScreen(x, y, z, 1 + dot, r)) return null
+  if (Math.asin(z) / DEG + r < minDecDeg) return null
+  if (Math.asin(Math.max(-1, Math.min(1, x * zenith[0] + y * zenith[1] + z * zenith[2]))) / DEG < -r - 2) return null
+  return d
 }
 
 /**
  * Kafelki rzędu `order` w prostokącie widoku, od najbliższego środka. Pomija kafelki
  * w całości na południe od `minDecDeg` albo w całości pod horyzontem (`zenith` w J2000).
  */
-export function visibleTiles(order: number, view: ReturnType<typeof tileView>, zenith: Vec3, minDecDeg: number): number[] {
-  const { centre, radiusDeg } = view
-  const { centres, radiusDeg: tileR, maxRadiusDeg } = tileGrid(order)
-  const minDot = Math.cos(Math.min(180, radiusDeg + maxRadiusDeg) * DEG)
+export function visibleTiles(order: number, view: ReturnType<typeof tileView>, zenith: Vec3, minDecDeg: number, frame: HipsFrame = 'equatorial'): number[] {
   const found: { p: number; d: number }[] = []
-  // Na rzędzie 6 jest 49 152 kafelków; kąt liczymy tylko dla kandydatów w polu.
-  for (let p = 0; p < tileR.length; p++) {
-    const x = centres[p * 3], y = centres[p * 3 + 1], z = centres[p * 3 + 2]
-    const r = tileR[p]
-    const dot = x * centre[0] + y * centre[1] + z * centre[2]
-    if (dot < minDot - 1e-12) continue
-    const d = Math.acos(Math.max(-1, Math.min(1, dot))) / DEG
-    if (d > radiusDeg + r) continue
-    if (!view.intersectsScreen(x, y, z, 1 + dot, r)) continue
-    if (Math.asin(z) / DEG + r < minDecDeg) continue
-    if (Math.asin(Math.max(-1, Math.min(1, x * zenith[0] + y * zenith[1] + z * zenith[2]))) / DEG < -r - 2) continue
-    found.push({ p, d })
+  if (order > SCAN_MAX_ORDER) {
+    // Dziecko leży wewnątrz rodzica, więc kafelek w polu ma rodzica w polu.
+    for (const parent of visibleTiles(order - 1, view, zenith, minDecDeg, frame)) {
+      for (let p = parent * 4; p < parent * 4 + 4; p++) {
+        const { c, r } = tileBounds(order, p, frame)
+        const d = tileDistance(c[0], c[1], c[2], r, view, zenith, minDecDeg)
+        if (d !== null) found.push({ p, d })
+      }
+    }
+  } else {
+    const { centre, radiusDeg } = view
+    const { centres, radiusDeg: tileR, maxRadiusDeg } = tileGrid(order, frame)
+    const minDot = Math.cos(Math.min(180, radiusDeg + maxRadiusDeg) * DEG)
+    // Kąt liczymy tylko dla kandydatów w polu.
+    for (let p = 0; p < tileR.length; p++) {
+      const x = centres[p * 3], y = centres[p * 3 + 1], z = centres[p * 3 + 2]
+      if (x * centre[0] + y * centre[1] + z * centre[2] < minDot - 1e-12) continue
+      const d = tileDistance(x, y, z, tileR[p], view, zenith, minDecDeg)
+      if (d !== null) found.push({ p, d })
+    }
   }
   return found.sort((a, b) => a.d - b.d).map((f) => f.p)
 }
@@ -165,7 +197,7 @@ export function segmentsFor(order: number): number {
  * Siatka kafelka. Obraz kafelka HiPS ma kolumny wzdłuż y ściany i wiersze wzdłuż x (`hips.ts`), więc wierzchołek
  * (x, y) dostaje u = y, v = x (wiersz 0 obrazu na górze tekstury), przeniesione do prostokąta `uvRect` [u0, v0, du, dv].
  */
-export function tileMesh(order: number, npix: number, segments: number, uvRect: [number, number, number, number] = [0, 0, 1, 1]): TileMesh {
+export function tileMesh(order: number, npix: number, segments: number, uvRect: [number, number, number, number] = [0, 0, 1, 1], frame: HipsFrame = 'equatorial'): TileMesh {
   const nside = 2 ** order
   const [face, ix, iy] = nestToFaceXY(order, npix)
   const k = segments + 1
@@ -176,7 +208,7 @@ export function tileMesh(order: number, npix: number, segments: number, uvRect: 
       const a = i / segments
       const b = j / segments
       const v = i * k + j
-      dirs.set(faceXYToVec(face, (ix + a) / nside, (iy + b) / nside), v * 3)
+      dirs.set(tileDir(face, (ix + a) / nside, (iy + b) / nside, frame), v * 3)
       uv[v * 2] = uvRect[0] + b * uvRect[2]
       uv[v * 2 + 1] = uvRect[1] + a * uvRect[3]
     }

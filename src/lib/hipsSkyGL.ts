@@ -216,7 +216,7 @@ export function createHipsSkyLayer(gl: WebGL2RenderingContext, survey: Survey, o
         if (disposed || gl.isContextLost() || tiles.get(key) !== tile) { bitmap.close(); return }
         const tex = texture(bitmap, true)
         bitmap.close()
-        tile.image = { tex, mesh: mesh(tileMesh(order, npix, segmentsFor(order))) }
+        tile.image = { tex, mesh: mesh(tileMesh(order, npix, segmentsFor(order), undefined, survey.frame)) }
       })
       .catch((err: unknown) => {
         if (disposed) return
@@ -271,7 +271,7 @@ export function createHipsSkyLayer(gl: WebGL2RenderingContext, survey: Survey, o
       const inView = (order: number) => {
         let pixels = visibleByOrder.get(order)
         if (!pixels) {
-          pixels = visibleTiles(order, view, f.zen, edgeDec - 1)
+          pixels = visibleTiles(order, view, f.zen, edgeDec - 1, survey.frame)
           visibleByOrder.set(order, pixels)
         }
         return pixels
@@ -336,7 +336,7 @@ export function createHipsSkyLayer(gl: WebGL2RenderingContext, survey: Survey, o
         gl.bindTexture(gl.TEXTURE_2D, allsky.tex)
         for (const p of inView(ALLSKY_ORDER)) {
           let m = allskyMeshes.get(p)
-          if (!m) allskyMeshes.set(p, (m = mesh(tileMesh(ALLSKY_ORDER, p, segmentsFor(ALLSKY_ORDER), allskyUvRect(p, allsky.width, allsky.height)))))
+          if (!m) allskyMeshes.set(p, (m = mesh(tileMesh(ALLSKY_ORDER, p, segmentsFor(ALLSKY_ORDER), allskyUvRect(p, allsky.width, allsky.height), survey.frame))))
           draw(m)
         }
       }
@@ -395,7 +395,7 @@ export function createHipsSkyLayer(gl: WebGL2RenderingContext, survey: Survey, o
             preloadTiles = levels.filter((level) => level > 0 && level <= survey.maxOrder).flatMap((level) => {
               // Bierzemy pole dopiero na progu zmiany rozdzielczości. Przy powiększaniu będzie ono mniejsze.
               const nextView = tileView({ ...f, scale: detailOrderScale(level) })
-              return visibleTiles(level, nextView, f.zen, edgeDec - 1)
+              return visibleTiles(level, nextView, f.zen, edgeDec - 1, survey.frame)
                 .map((npix) => ({ order: level, npix, key: `${level}/${npix}` }))
             })
           }
