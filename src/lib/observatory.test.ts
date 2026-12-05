@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { expect, it } from 'vitest'
-import { AXIS_LENGTH, EARTH_Z, HISTOGRAM_BOTTOM, HISTOGRAM_TOP, OBSERVATORY_FOV, PLANE_WIDTH, byDistance, fieldOfView, categoryCounts, distanceAt, distanceDomain, distanceHistogram, earthViewPose, histogramColor, histogramCurve, matchesFilter, observatoryItems, observatoryPosition, orbitOffset, placeCutoutLabel, planeSize, starColor, starSize, structureViewPose, type ObservatoryItem } from './observatory'
+import { AXIS_LENGTH, EARTH_Z, HISTOGRAM_BOTTOM, HISTOGRAM_TOP, OBSERVATORY_FOV, PLANE_WIDTH, byDistance, fieldOfView, categoryCounts, distanceAt, distanceDomain, distanceHistogram, earthViewPose, histogramCurve, histogramOpacity, matchesFilter, observatoryItems, observatoryPosition, orbitOffset, placeCutoutLabel, planeSize, starColor, starSize, structureViewPose, type ObservatoryItem } from './observatory'
 import type { PhotoCut, PhotoProject, PhotoStar } from './photo'
 
 const image = { width: 2000, height: 1000 }
@@ -56,14 +56,12 @@ it('histogram liczy odległości w koszykach logarytmicznych i pomija brak danyc
   expect(distanceHistogram([1e4], { minLy: 100, maxLy: 1e4 }, 4).counts).toEqual([0, 0, 0, 1])
 })
 
-it('histogramColor odwzorowuje [0..1] na rampę zielony → bursztyn → czerwony z tokenów :root', () => {
-  expect(histogramColor(0)).toBe('var(--ok)')
-  expect(histogramColor(0.5)).toBe('var(--warn)')
-  expect(histogramColor(1)).toBe('var(--bad)')
-  expect(histogramColor(-0.4)).toBe('var(--ok)')
-  expect(histogramColor(1.4)).toBe('var(--bad)')
-  expect(histogramColor(0.25)).toBe('color-mix(in srgb, var(--warn) 50%, var(--ok))')
-  expect(histogramColor(0.75)).toBe('color-mix(in srgb, var(--bad) 50%, var(--warn))')
+it('histogramOpacity: przezroczyste bez obiektów, pełne przy największej liczbie', () => {
+  expect(histogramOpacity(0)).toBe(0)
+  expect(histogramOpacity(1)).toBe(1)
+  expect(histogramOpacity(-0.4)).toBe(0)
+  expect(histogramOpacity(1.4)).toBe(1)
+  expect(histogramOpacity(0.256)).toBe(0.26)
 })
 
 it('histogramCurve buduje gładką krzywą bez przesterowań i z płynnymi przejściami gradientu', () => {
@@ -99,16 +97,14 @@ it('histogramCurve buduje gładką krzywą bez przesterowań i z płynnymi przej
   expect(endpointY(2.5)).toBeLessThan(HISTOGRAM_BOTTOM - 2)
   expect(endpointY(8.5)).toBe(HISTOGRAM_TOP)
 
-  expect(curve.stops[0]).toEqual({ offset: 0, color: 'var(--ok)' })
-  expect(curve.stops[curve.stops.length - 1]).toEqual({ offset: 1, color: 'var(--ok)' })
+  expect(curve.stops[0]).toEqual({ offset: 0, opacity: 0 })
+  expect(curve.stops[curve.stops.length - 1]).toEqual({ offset: 1, opacity: 0 })
   for (let i = 1; i < curve.stops.length; i++) {
     expect(curve.stops[i].offset).toBeGreaterThan(curve.stops[i - 1].offset)
-    const pair = [curve.stops[i - 1].color, curve.stops[i].color]
-    expect(pair).not.toEqual(['var(--ok)', 'var(--bad)'])
-    expect(pair).not.toEqual(['var(--bad)', 'var(--ok)'])
+    // Płynne przejście krycia: bez skoku od pustego do pełnego między sąsiednimi stopniami.
+    expect(Math.abs(curve.stops[i].opacity - curve.stops[i - 1].opacity)).toBeLessThanOrEqual(0.2)
   }
-  expect(curve.stops.some((s) => s.color === 'var(--bad)')).toBe(true)
-  expect(curve.stops.some((s) => s.color.includes('var(--warn)'))).toBe(true)
+  expect(Math.max(...curve.stops.map((s) => s.opacity))).toBe(1)
 
   const edges = histogramCurve([5, 0, 0, 10])
   const edgeNums = edges.linePath.match(/-?\d+(?:\.\d+)?/g)!.map(Number)
@@ -116,14 +112,14 @@ it('histogramCurve buduje gładką krzywą bez przesterowań i z płynnymi przej
   expect(edgeNums[1]).toBeLessThan(HISTOGRAM_BOTTOM)
   expect(edgeNums[edgeNums.length - 2]).toBe(4)
   expect(edgeNums[edgeNums.length - 1]).toBe(HISTOGRAM_TOP)
-  expect(edges.stops[edges.stops.length - 1]).toEqual({ offset: 1, color: 'var(--bad)' })
+  expect(edges.stops[edges.stops.length - 1]).toEqual({ offset: 1, opacity: 1 })
 
   const uniform = histogramCurve([3, 3, 3])
   expect(uniform.linePath.startsWith(`M0 ${HISTOGRAM_TOP}`)).toBe(true)
   expect(uniform.linePath.endsWith(`L3 ${HISTOGRAM_TOP}`)).toBe(true)
   expect(uniform.stops).toEqual([
-    { offset: 0, color: 'var(--bad)' },
-    { offset: 1, color: 'var(--bad)' },
+    { offset: 0, opacity: 1 },
+    { offset: 1, opacity: 1 },
   ])
 })
 

@@ -130,7 +130,8 @@ export function orbitOffset(from: Vec3, to: Vec3, e: number): Vec3 {
 }
 
 export interface Histogram { edges: number[]; counts: number[] }
-export interface HistogramStop { offset: number; color: string }
+/** Krycie wypełnienia w punkcie osi X (0 bez obiektów, 1 przy największej liczbie). */
+export interface HistogramStop { offset: number; opacity: number }
 export interface HistogramCurve { linePath: string; areaPath: string; stops: HistogramStop[] }
 
 export const HISTOGRAM_HEIGHT = 40
@@ -148,20 +149,12 @@ export function distanceHistogram(distances: (number | null)[], domain: LogDomai
   return { edges: Array.from({ length: bins + 1 }, (_, i) => distanceAt(i / bins, domain)), counts }
 }
 
-/** Kolor wykresu dla znormalizowanej wartości [0..1]: zielony (mało) → bursztyn → czerwony (dużo). */
-export function histogramColor(intensity: number): string {
-  const v = Math.max(0, Math.min(1, intensity))
-  if (v <= 0) return 'var(--ok)'
-  if (v >= 1) return 'var(--bad)'
-  if (v < 0.5) {
-    const p = Math.round(v * 200)
-    return p === 0 ? 'var(--ok)' : p === 100 ? 'var(--warn)' : `color-mix(in srgb, var(--warn) ${p}%, var(--ok))`
-  }
-  const p = Math.round((v - 0.5) * 200)
-  return p === 0 ? 'var(--warn)' : p === 100 ? 'var(--bad)' : `color-mix(in srgb, var(--bad) ${p}%, var(--warn))`
+/** Krycie wypełnienia wykresu dla znormalizowanej liczby obiektów [0..1]: przezroczyste (brak) → pełne (najwięcej). */
+export function histogramOpacity(intensity: number): number {
+  return Math.round(Math.max(0, Math.min(1, intensity)) * 100) / 100
 }
 
-/** Gładka krzywa monotoniczna (splajn Hermite'a Fritsch–Carlson) oraz gradientowe stopnie kolorów wzdłuż osi X. */
+/** Gładka krzywa monotoniczna (splajn Hermite'a Fritsch–Carlson) oraz stopnie krycia wypełnienia wzdłuż osi X. */
 export function histogramCurve(counts: number[]): HistogramCurve {
   const bins = counts.length
   const max = counts.reduce((a, b) => Math.max(a, b), 0)
@@ -210,7 +203,7 @@ export function histogramCurve(counts: number[]): HistogramCurve {
 
   const fmt = (v: number) => Number(v.toFixed(3))
   const parts = [`M0 ${fmt(ys[0])}`]
-  const raw: HistogramStop[] = [{ offset: 0, color: histogramColor(intensityAt(ys[0])) }]
+  const raw: HistogramStop[] = [{ offset: 0, opacity: histogramOpacity(intensityAt(ys[0])) }]
 
   for (let k = 0; k < n - 1; k++) {
     const x0 = xs[k], x1 = xs[k + 1]
@@ -218,7 +211,7 @@ export function histogramCurve(counts: number[]): HistogramCurve {
     const h = dx[k]
     if (y0 === y1 && m[k] === 0 && m[k + 1] === 0) {
       parts.push(`L${fmt(x1)} ${fmt(y1)}`)
-      raw.push({ offset: x1 / bins, color: histogramColor(intensityAt(y1)) })
+      raw.push({ offset: x1 / bins, opacity: histogramOpacity(intensityAt(y1)) })
     } else {
       const c1x = x0 + h / 3
       const c1y = y0 + (m[k] * h) / 3
@@ -234,12 +227,12 @@ export function histogramCurve(counts: number[]): HistogramCurve {
         const om = 1 - u
         const xu = x0 + u * h
         const yu = om ** 3 * y0 + 3 * om * om * u * c1y + 3 * om * u * u * c2y + u ** 3 * y1
-        raw.push({ offset: xu / bins, color: histogramColor(intensityAt(yu)) })
+        raw.push({ offset: xu / bins, opacity: histogramOpacity(intensityAt(yu)) })
       }
     }
   }
 
-  const stops = raw.filter((s, i) => i === 0 || i === raw.length - 1 || raw[i - 1].color !== s.color || raw[i + 1].color !== s.color)
+  const stops = raw.filter((s, i) => i === 0 || i === raw.length - 1 || raw[i - 1].opacity !== s.opacity || raw[i + 1].opacity !== s.opacity)
   const linePath = parts.join(' ')
   const areaPath = `${linePath} L${bins} ${HISTOGRAM_BOTTOM} L0 ${HISTOGRAM_BOTTOM} Z`
   return { linePath, areaPath, stops }

@@ -1,5 +1,5 @@
-import { useId, useMemo, useRef, useState, type ReactNode } from 'react'
-import { HISTOGRAM_BOTTOM, HISTOGRAM_HEIGHT, HISTOGRAM_TOP, depthFraction, distanceAt, histogramCurve, type Histogram, type LogDomain } from '../../lib/observatory'
+import { useId, useMemo, type ReactNode } from 'react'
+import { HISTOGRAM_BOTTOM, HISTOGRAM_HEIGHT, depthFraction, distanceAt, histogramCurve, type Histogram, type LogDomain } from '../../lib/observatory'
 import { fmtDistance } from '../../lib/format'
 
 interface Props {
@@ -15,48 +15,31 @@ interface Props {
 
 const STEPS = 1000
 
-/** Rozkład odległości w skali log.; przeciągnięcie wybiera przedział, dwuklik go usuwa. Suwaki „od/do” dla klawiatury. */
+/** Rozkład odległości w skali log.; przedział wybierają tylko suwaki „od/do” pod wykresem. */
 export function DistanceHistogram({ histogram, domain, range, onRange, marker, children }: Props) {
-  const svgRef = useRef<SVGSVGElement>(null)
-  const [drag, setDrag] = useState<number | null>(null)
   const uid = useId().replace(/[^a-zA-Z0-9_-]/g, '')
   const gradId = `${uid}-grad`
-  const fadeId = `${uid}-fade`
 
   const bins = histogram.counts.length
   const curve = useMemo(() => histogramCurve(histogram.counts), [histogram.counts])
   const [lo, hi] = range ? [depthFraction(range[0], domain), depthFraction(range[1], domain)] : [0, 1]
-  const fraction = (clientX: number) => {
-    const rect = svgRef.current!.getBoundingClientRect()
-    return Math.max(0, Math.min(1, (clientX - rect.left) / rect.width))
-  }
   const select = (a: number, b: number) => onRange([distanceAt(Math.min(a, b), domain), distanceAt(Math.max(a, b), domain)])
 
   return <div className="obs-histogram">
     <div className="obs-histogram-head">
       <span className="label">Rozkład odległości</span>
-      <span className="faint">{range ? `${fmtDistance(range[0])} – ${fmtDistance(range[1])} · dwuklik: cały zakres` : 'bliżej → dalej · przeciągnij, aby wybrać przedział'}</span>
+      <span className="faint">{range ? `${fmtDistance(range[0])} – ${fmtDistance(range[1])}` : 'bliżej → dalej · zakres suwakiem'}</span>
     </div>
-    <svg ref={svgRef} viewBox={`0 0 ${bins} ${HISTOGRAM_HEIGHT}`} preserveAspectRatio="none" aria-hidden="true"
-      onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); setDrag(fraction(e.clientX)) }}
-      onPointerMove={(e) => { if (drag !== null && Math.abs(fraction(e.clientX) - drag) > 0.005) select(drag, fraction(e.clientX)) }}
-      onPointerUp={() => setDrag(null)} onPointerCancel={() => setDrag(null)}
-      onDoubleClick={() => onRange(null)}>
+    <svg viewBox={`0 0 ${bins} ${HISTOGRAM_HEIGHT}`} preserveAspectRatio="none" aria-hidden="true">
       <defs>
         <linearGradient id={gradId} x1={0} y1={0} x2={bins} y2={0} gradientUnits="userSpaceOnUse">
-          {curve.stops.map((s, i) => <stop key={i} offset={`${(s.offset * 100).toFixed(2)}%`} style={{ stopColor: s.color }} />)}
-        </linearGradient>
-        <linearGradient id={fadeId} x1={0} y1={HISTOGRAM_TOP} x2={0} y2={HISTOGRAM_BOTTOM} gradientUnits="userSpaceOnUse">
-          <stop offset="0%" style={{ stopColor: 'var(--bg-deep)' }} stopOpacity={0.18} />
-          <stop offset="68%" style={{ stopColor: 'var(--bg-deep)' }} stopOpacity={0.52} />
-          <stop offset="100%" style={{ stopColor: 'var(--bg-deep)' }} stopOpacity={0.78} />
+          {curve.stops.map((s, i) => <stop key={i} offset={`${(s.offset * 100).toFixed(2)}%`} style={{ stopColor: 'var(--accent)', stopOpacity: s.opacity }} />)}
         </linearGradient>
       </defs>
       <line className="obs-histogram-base" x1={0} x2={bins} y1={HISTOGRAM_BOTTOM} y2={HISTOGRAM_BOTTOM} vectorEffect="non-scaling-stroke" />
       {curve.linePath && <>
         <path d={curve.areaPath} fill={`url(#${gradId})`} />
-        <path d={curve.areaPath} fill={`url(#${fadeId})`} />
-        <path className="obs-histogram-line" d={curve.linePath} stroke={`url(#${gradId})`} vectorEffect="non-scaling-stroke" />
+        <path className="obs-histogram-line" d={curve.linePath} vectorEffect="non-scaling-stroke" />
       </>}
       {range && <>
         <rect className="obs-histogram-scrim" x={0} y={0} width={Math.max(0, lo * bins)} height={HISTOGRAM_HEIGHT} />

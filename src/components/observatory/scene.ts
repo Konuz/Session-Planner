@@ -12,6 +12,7 @@ import { openLabelFan, relativeBox, type LabelFan } from '../labelFan'
 import { createEarthAssets, createEarthMesh, EARTH_FRAME_MS, setEarthOpacity, type EarthAssets, type EarthRig } from '../space3d/earthModel'
 import { glyphSprite, glyphTexture } from '../space3d/markerGlyphs'
 import { MARK, MARK_PROJECTION_Y } from '../space3d/photoGuide'
+import { twoFingerTouch } from '../space3d/touchControls'
 
 export type ObservatoryView = 'structure' | 'earth' | 'top' | 'side'
 /** Krycia części sceny w nurkowaniu z Drogi Mlecznej (1: bez zmian). */
@@ -202,6 +203,7 @@ export class ObservatoryScene {
     this.controls.enableDamping = !options.reducedMotion
     this.controls.dampingFactor = 0.12
     this.controls.screenSpacePanning = true
+    this.disposables.push(twoFingerTouch(this.controls))
     this.controls.addEventListener('start', () => { this.flight = null; this.closeFans() })
     this.controls.addEventListener('change', () => { this.dirty = true })
 

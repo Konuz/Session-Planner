@@ -701,6 +701,10 @@ input[type='checkbox']:indeterminate::after { content: ''; width: 8px; height: 2
 .sky-toolbar .switch .track { width: 30px; height: 16px; }
 .sky-toolbar .switch .track::after { width: 10px; height: 10px; }
 .sky-toolbar .switch.on .track::after { left: 16px; }
+/* Telefon: mapy nieba i galaktyki dzielą pierwszy wiersz po połowie, odtwarzanie, czas i Warstwy idą do drugiego. */
+@media (max-width: 650px) {
+  .sky-toolbar > .button:not(.icon-button) { flex: 1 1 0; min-width: calc(50% - 4px); }
+}
 /* Lista rozwijana warstw kopuły: otwiera się w górę nad paskiem narzędzi. */
 .layers-menu { position: relative; margin-left: auto; }
 .layers-menu .button { display: inline-flex; align-items: center; gap: 6px; }
@@ -1251,9 +1255,10 @@ input[type='checkbox']:indeterminate::after { content: ''; width: 8px; height: 2
 .obs-row .obs-marker.nebulae { background: currentColor; }
 .obs-histogram { grid-column: 1; display: grid; gap: 4px; padding: 8px 10px; border: 1px solid var(--border); background: var(--bg-deep); }
 .obs-histogram-head { display: flex; justify-content: space-between; gap: 10px; font: 10px var(--mono); }
-.obs-histogram > svg { display: block; width: 100%; height: 46px; cursor: crosshair; touch-action: none; }
+.obs-histogram > svg { display: block; width: 100%; height: 46px; overflow: visible; }
 .obs-histogram-base { stroke: var(--border); stroke-width: 1; }
-.obs-histogram-line { fill: none; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+/* Linia jak tor obiektu na wykresie widoczności: cyjan 2 px z poświatą. */
+.obs-histogram-line { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; filter: drop-shadow(0 0 2px var(--accent)); }
 .obs-histogram-scrim { fill: var(--bg-deep); opacity: 0.78; }
 .obs-histogram-bound { stroke: var(--accent-dim); stroke-width: 1; }
 .obs-histogram-marker { stroke: var(--text); stroke-width: 1.5; }
