@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { DEG, unitVector, type Mat3, type Vec3 } from './astro'
 import { healpixFaceXY, nestIndex, nestToFaceXY } from './healpix'
-import { allskyUvRect, coverageEdgeZ, detailOrder, isSkyLook, skyLookSurvey, tileMesh, tileView, visibleTiles } from './hipsSky'
+import { allskyUvRect, coverageEdgeZ, detailOrder, everyVisibleTile, isSkyLook, skyLookSurvey, tileMesh, tileView, visibleTileDistance, visibleTiles } from './hipsSky'
 import { projectionScale, viewMatrix } from './projection'
 
 const toRaDec = (v: ArrayLike<number>, i = 0): [number, number] => [((Math.atan2(v[i + 1], v[i]) / DEG) + 360) % 360, Math.asin(v[i + 2]) / DEG]
@@ -175,4 +175,75 @@ describe('kafelki w polu na rzędach > 5 (zejście od rodziców)', () => {
       }
     }
   }, 60_000)
+})
+
+describe('pojedyncze kafelki w polu bez wyliczania całego pola (warstwy zapasowe kopuły)', () => {
+  // Widok 1600 × 1000 px na M11 (azymut i wysokość jak w testach wyżej), zenit w środku albo obok.
+  const viewAt = (fovDeg: number, zenith: Vec3 = unitVector(282.77, -6.27)) => {
+    const eqToView = viewMatrix({ azDeg: 282.77, altDeg: -6.27, fovDeg })
+    return { view: tileView({ eqToView, width: 1600, height: 1000, cx: 800, cy: 500, scale: projectionScale(fovDeg, 500) }), zenith }
+  }
+  // Rząd 8 w polu 60° (ok. 3 s tutaj) sprawdza test warstw zapasowych w hipsSkyGL.test.ts.
+  const cases = [
+    { fovDeg: 60, orders: [1, 3, 5, 6, 7] },
+    { fovDeg: 8, orders: [4, 5, 6, 7, 8] },
+    { fovDeg: 0.6, orders: [6, 7, 8] },
+  ]
+  // Kandydaci: całe rzędy ≤ 5 (siatka), a głębiej dzieci rodziców z pola powiększonego o 30 % (także rodziców tuż za brzegiem,
+  // których dziecko może samo przejść test) i co 97. kafelek nieba.
+  const candidates = (order: number, fovDeg: number, zenith: Vec3, frame: 'equatorial' | 'galactic') => {
+    const n = 12 * 4 ** order
+    if (order <= 5) return Array.from({ length: n }, (_, p) => p)
+    const out = new Set<number>()
+    for (const parent of visibleTiles(order - 1, viewAt(fovDeg * 1.3).view, zenith, -91, frame)) for (let p = parent * 4; p < parent * 4 + 4; p++) out.add(p)
+    for (let p = 0; p < n; p += 97) out.add(p)
+    return [...out]
+  }
+
+  it('visibleTileDistance: ten sam zbiór i ta sama kolejność co visibleTiles', () => {
+    for (const frame of ['equatorial', 'galactic'] as const) {
+      for (const { fovDeg, orders } of cases) {
+        // Drugi zenit chowa część pola pod horyzontem; −16° to granica pokrycia NSNS.
+        for (const [zenith, minDec] of [[undefined, -91], [unitVector(282.77, 40), -16]] as const) {
+          const { view, zenith: zen } = viewAt(fovDeg, zenith)
+          for (const order of orders) {
+            const label = `${frame} ${fovDeg}° rząd ${order} δ ≥ ${minDec}`
+            const expected = visibleTiles(order, view, zen, minDec, frame)
+            const found = candidates(order, fovDeg, zen, frame)
+              .map((p) => ({ p, d: visibleTileDistance(order, p, view, zen, minDec, frame) }))
+              .filter((x): x is { p: number; d: number } => x.d !== null)
+              .sort((a, b) => a.d - b.d)
+              .map((x) => x.p)
+            expect(found, label).toEqual(expected)
+          }
+        }
+      }
+    }
+  }, 120_000)
+
+  it('everyVisibleTile: to samo co visibleTiles(…).every(has)', () => {
+    for (const frame of ['equatorial', 'galactic'] as const) {
+      for (const { fovDeg, orders } of cases) {
+        const { view, zenith } = viewAt(fovDeg)
+        for (const order of orders) {
+          const tiles = visibleTiles(order, view, zenith, -91, frame)
+          const label = `${frame} ${fovDeg}° rząd ${order}`
+          const all = new Set(tiles)
+          const allButLast = new Set(tiles.slice(0, -1))
+          const half = new Set(tiles.filter((_, i) => i % 2 === 0))
+          expect(everyVisibleTile(order, view, zenith, -91, frame, (p) => all.has(p)), label).toBe(true)
+          expect(everyVisibleTile(order, view, zenith, -91, frame, (p) => allButLast.has(p)), label).toBe(tiles.length === 0)
+          expect(everyVisibleTile(order, view, zenith, -91, frame, (p) => half.has(p)), label).toBe(tiles.length <= 1)
+        }
+      }
+    }
+  }, 60_000)
+
+  it('rząd 8 w polu 60°: brak pierwszego kafelka kończy sprawdzanie bez wyliczania ok. 100 tys. kafelków', () => {
+    const { view, zenith } = viewAt(60)
+    everyVisibleTile(8, view, zenith, -91, 'galactic', () => false)
+    const start = performance.now()
+    for (let i = 0; i < 10; i++) expect(everyVisibleTile(8, view, zenith, -91, 'galactic', () => false)).toBe(false)
+    expect(performance.now() - start).toBeLessThan(50)
+  })
 })

@@ -180,6 +180,55 @@ export function visibleTiles(order: number, view: ReturnType<typeof tileView>, z
   return found.sort((a, b) => a.d - b.d).map((f) => f.p)
 }
 
+/**
+ * Kąt od środka widoku do środka kafelka [°], gdy `visibleTiles` umieściłby kafelek na liście, inaczej null. Dla jednego
+ * kafelka, bez wyliczania pola: na rzędach > 5 w polu musi być też każdy przodek (tak schodzi `visibleTiles`).
+ */
+export function visibleTileDistance(order: number, p: number, view: ReturnType<typeof tileView>, zenith: Vec3, minDecDeg: number, frame: HipsFrame = 'equatorial'): number | null {
+  if (order > SCAN_MAX_ORDER) {
+    if (visibleTileDistance(order - 1, Math.floor(p / 4), view, zenith, minDecDeg, frame) === null) return null
+    const { c, r } = tileBounds(order, p, frame)
+    return tileDistance(c[0], c[1], c[2], r, view, zenith, minDecDeg)
+  }
+  const { centre, radiusDeg } = view
+  const { centres, radiusDeg: tileR, maxRadiusDeg } = tileGrid(order, frame)
+  const minDot = Math.cos(Math.min(180, radiusDeg + maxRadiusDeg) * DEG)
+  const x = centres[p * 3], y = centres[p * 3 + 1], z = centres[p * 3 + 2]
+  if (x * centre[0] + y * centre[1] + z * centre[2] < minDot - 1e-12) return null
+  return tileDistance(x, y, z, tileR[p], view, zenith, minDecDeg)
+}
+
+/** Kafelki rzędu `order` w polu, w kolejności przeglądania (ten sam zbiór co `visibleTiles`, bez sortowania). */
+function* visibleTileIds(order: number, view: ReturnType<typeof tileView>, zenith: Vec3, minDecDeg: number, frame: HipsFrame): Generator<number> {
+  if (order > SCAN_MAX_ORDER) {
+    for (const parent of visibleTileIds(order - 1, view, zenith, minDecDeg, frame)) {
+      for (let p = parent * 4; p < parent * 4 + 4; p++) {
+        const { c, r } = tileBounds(order, p, frame)
+        if (tileDistance(c[0], c[1], c[2], r, view, zenith, minDecDeg) !== null) yield p
+      }
+    }
+    return
+  }
+  const { centre, radiusDeg } = view
+  const { centres, radiusDeg: tileR, maxRadiusDeg } = tileGrid(order, frame)
+  const minDot = Math.cos(Math.min(180, radiusDeg + maxRadiusDeg) * DEG)
+  for (let p = 0; p < tileR.length; p++) {
+    const x = centres[p * 3], y = centres[p * 3 + 1], z = centres[p * 3 + 2]
+    if (x * centre[0] + y * centre[1] + z * centre[2] < minDot - 1e-12) continue
+    if (tileDistance(x, y, z, tileR[p], view, zenith, minDecDeg) !== null) yield p
+  }
+}
+
+/**
+ * Czy każdy kafelek rzędu `order` w polu spełnia `has` (jak `visibleTiles(…).every(has)`). Kończy na pierwszym, który go
+ * nie spełnia: dla warstwy z kilkudziesięcioma teksturami głębokiego rzędu w szerokim polu to ułamek milisekundy zamiast
+ * wyliczania ok. 100 tys. kafelków.
+ */
+export function everyVisibleTile(order: number, view: ReturnType<typeof tileView>, zenith: Vec3, minDecDeg: number, frame: HipsFrame = 'equatorial', has: (p: number) => boolean): boolean {
+  for (const p of visibleTileIds(order, view, zenith, minDecDeg, frame)) if (!has(p)) return false
+  return true
+}
+
 export interface TileMesh {
   /** Wektory jednostkowe J2000 wierzchołków, po 3. */
   dirs: Float32Array

@@ -2,7 +2,7 @@
 // na nim kafelki szczegółowe dobrane do skali ekranu (`hipsSky.ts`). Wierzchołki to kierunki J2000, rzut stereograficzny
 // w shaderze ten sam co dla gwiazd; krycie z wysokości nad horyzontem, jasności nieba i granicy pokrycia.
 import type { Mat3, Vec3 } from './astro'
-import { allskyUvRect, ALLSKY_ORDER, coverageEdgeZ, detailOrder, detailOrderScale, segmentsFor, tileMesh, tileView, visibleTiles, type TileMesh } from './hipsSky'
+import { allskyUvRect, ALLSKY_ORDER, coverageEdgeZ, detailOrder, detailOrderScale, everyVisibleTile, segmentsFor, tileMesh, tileView, visibleTileDistance, visibleTiles, type TileMesh } from './hipsSky'
 import type { Survey } from './hips'
 import { fetchTile } from './hipsTiles'
 import { imageCache } from './imageCache'
@@ -87,6 +87,8 @@ const allskyCache = imageCache('tracker-hips-allsky', 4)
 interface Mesh { vao: WebGLVertexArrayObject; buffers: WebGLBuffer[]; count: number }
 interface TileImage { mesh: Mesh; tex: WebGLTexture }
 interface Tile {
+  order: number
+  npix: number
   image: TileImage | null
   shown: boolean
   lastDrawn: number
@@ -207,7 +209,7 @@ export function createHipsSkyLayer(gl: WebGL2RenderingContext, survey: Survey, o
   }
 
   function request(order: number, npix: number, key: string) {
-    const tile: Tile = { image: null, shown: false, lastDrawn: 0, failedAt: null }
+    const tile: Tile = { order, npix, image: null, shown: false, lastDrawn: 0, failedAt: null }
     tiles.set(key, tile)
     loading++
     fetchTile(survey, order, npix)
@@ -340,18 +342,30 @@ export function createHipsSkyLayer(gl: WebGL2RenderingContext, survey: Survey, o
           draw(m)
         }
       }
+      // Gotowe tekstury poziomu w polu, w kolejności listy `inView(level)`. Przechodzimy po mapie kafelków (tekstur
+      // najwyżej MAX_TEXTURES, reszta to wpisy bez obrazu; `evict` i tak ją przegląda w każdej klatce), nie po liście
+      // pola: rząd 8 zachowany po zbliżeniu ma w polu 60° ok. 85 tys. kafelków.
       const visibleImages = (level: number, include: (tile: Tile) => boolean) => {
-        const images: TileImage[] = []
-        for (const p of inView(level)) {
-          const key = `${level}/${p}`
-          const tile = tiles.get(key)
-          if (!tile?.image || !include(tile)) continue
+        const found: { key: string; tile: Tile; image: TileImage; d: number }[] = []
+        for (const [key, tile] of tiles) {
+          if (tile.order !== level || !tile.image || !include(tile)) continue
+          const d = visibleTileDistance(level, tile.npix, view, f.zen, edgeDec - 1, survey.frame)
+          if (d !== null) found.push({ key, tile, image: tile.image, d })
+        }
+        found.sort((a, b) => a.d - b.d || a.tile.npix - b.tile.npix)
+        return found.map(({ key, tile, image }) => {
           keep.add(key)
           tile.lastDrawn = now
-          images.push(tile.image)
-        }
-        return images
+          return image
+        })
       }
+      // Czy poziom pokrywa całe pole; przerywa na pierwszym brakującym kafelku.
+      const covers = (level: number, images: TileImage[]) => visibleByOrder.has(level)
+        ? images.length === inView(level).length
+        : everyVisibleTile(level, view, f.zen, edgeDec - 1, survey.frame, (p) => {
+          const tile = tiles.get(`${level}/${p}`)
+          return !!tile?.image && tile.shown
+        })
       const drawImage = (image: TileImage) => {
         gl.bindTexture(gl.TEXTURE_2D, image.tex)
         draw(image.mesh)
@@ -362,7 +376,7 @@ export function createHipsSkyLayer(gl: WebGL2RenderingContext, survey: Survey, o
         const level = shownOrders[i]
         const images = visibleImages(level, (tile) => tile.shown)
         layers.push(images)
-        if (images.length === inView(level).length) break
+        if (covers(level, images)) break
       }
       for (let i = layers.length - 1; i >= 0; i--) layers[i].forEach(drawImage)
 

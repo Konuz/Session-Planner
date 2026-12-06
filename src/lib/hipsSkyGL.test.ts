@@ -5,6 +5,7 @@ import { fetchTile } from './hipsTiles'
 import { DEG, type Mat3 } from './astro'
 import { healpixFaceXY, nestIndex } from './healpix'
 import { makeProjector } from './projection'
+import { tileView, visibleTiles } from './hipsSky'
 
 vi.mock('./hipsTiles', () => ({ fetchTile: vi.fn() }))
 
@@ -277,3 +278,32 @@ it('po zatrzymaniu mapy zmienia poziom z przygotowanych tekstur bez ponownego po
     sky.layer.dispose()
   }
 })
+
+it('Gaia: po oddaleniu z rzędu 8 rysuje te same kafelki zapasowe bez wyliczania całego pola', async () => {
+  const sky = setup(SURVEYS.gaiaDr4Stars)
+  try {
+    const deep = await sky.show(2)
+    expect(deep.length).toBeGreaterThan(0)
+    expect(deep.every(([tile]) => tile.startsWith('8/'))).toBe(true)
+    // Oddalenie do pola ok. 96° × 60° i przesuwanie, zanim dotrze którykolwiek kafelek nowego rzędu: pod spodem zostaje
+    // rząd 8. Oczekiwane kafelki liczone jak dotąd: z pełnej listy pola, w jej kolejności.
+    const loaded = new Set(deep.map(([tile]) => Number(tile.slice(2))))
+    const views = [0, 2].map((i): Mat3 => {
+      const tilt = i * 0.5 * DEG
+      return [1, 0, 0, 0, Math.cos(tilt), -Math.sin(tilt), 0, Math.sin(tilt), Math.cos(tilt)]
+    })
+    const expected = views.map((eqToView) => {
+      const scale = 206264.806 / 216
+      const pixels = visibleTiles(8, tileView({ eqToView, scale, width: 1600, height: 1000, cx: 800, cy: 500 }), [0, 0, 1], -91, 'galactic')
+      return weighted(pixels.filter((p) => loaded.has(p)).map((p) => `8/${p}`))
+    })
+    const start = Date.now()
+    const drawn = views.map((eqToView) => sky.draw(216, 16, 1600, 1000, eqToView))
+    const elapsed = Date.now() - start
+    expect(drawn).toEqual(expected)
+    expect(elapsed).toBeLessThan(150)
+  } finally {
+    await flush()
+    sky.layer.dispose()
+  }
+}, 60_000)
