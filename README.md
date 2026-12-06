@@ -135,7 +135,7 @@ Over HTTP the server exposes only `dist/`, while Node.js reads the following pat
 4. **`public/data/catalog.json`** — catalog lookup loaded by `server/photo.ts`,
 5. **`package.json`**, **`package-lock.json`**, and production **`node_modules/`** (`sharp`, `fast-xml-parser`),
 6. **Skyshot executable & cached regressor results** — `scripts/.cache/regressor/*.json` pre-warmed results are tracked in Git; `scripts/.cache/skyshot-build/` is gitignored, so build `tracker-skyshot` locally via `npm run setup:skyshot` (if you extract `skyshot-data.tar` *before* running `npm run setup:skyshot`, `setup:skyshot` compiles the native binary without re-downloading the 842 MB star index),
-7. **Large Release Archives** — download the astrometric index and the NSNS tile mirrors from [GitHub Release v0.1.0](https://github.com/Konuz/Session-Planner/releases/tag/v0.1.0). Extract both OHS/SHO archives in the order shown. The second archive contains the marker that tells the server the mirror is complete.
+7. **Large Release Archives** — download the astrometric index, the NSNS tile mirrors and the Gaia DR4 star map mirror (13 parts, about 22 GB, Allsky image included) from [GitHub Release v0.1.0](https://github.com/Konuz/Session-Planner/releases/tag/v0.1.0). Extract multi-part archives in the order shown. The last part contains the marker that tells the server the mirror is complete.
    ```bash
    mkdir -p scripts/.cache/hips-proxy
    tar -xf skyshot-data.tar -C scripts/.cache
@@ -143,8 +143,9 @@ Over HTTP the server exposes only `dist/`, while Node.js reads the following pat
    tar -xf hips-proxy-nsns-rgb8.tar -C scripts/.cache/hips-proxy
    tar -xf hips-proxy-nsns-ohs8-part1.tar -C scripts/.cache/hips-proxy
    tar -xf hips-proxy-nsns-ohs8-part2.tar -C scripts/.cache/hips-proxy
+   for n in $(seq -w 1 13); do tar -xf hips-proxy-gaia-dr4-rgb8-part$n.tar -C scripts/.cache/hips-proxy; done
    ```
-   *(PowerShell: use `mkdir -Force scripts/.cache/hips-proxy`.)*
+   *(PowerShell: use `mkdir -Force scripts/.cache/hips-proxy` and `1..13 | % { tar -xf ('hips-proxy-gaia-dr4-rgb8-part{0:D2}.tar' -f $_) -C scripts/.cache/hips-proxy }`.)*
 
 ### Optional: ML Distance Regressor Setup
 
@@ -199,7 +200,7 @@ Further deployment notes (in Polish) are in [`docs/uruchomienie.md`](docs/urucho
 | `npm run typecheck` | Runs `tsc --noEmit` across `src`, `server`, and `scripts`. |
 | `npm run build:data` | Rebuilds `public/data/` and `src/lib/constellations.ts` from upstream catalogs cached in `scripts/.cache/` (single stage, e.g. `node scripts/build-data.ts sky`; stages: `catalog`, `sky`, `outlines`, `milkyway`, `hips`). |
 | `npm run setup:skyshot` | Clones and compiles `tracker-skyshot` and fetches Gaia DR3 astrometric indexes into `scripts/.cache/`. |
-| `node scripts/hips-mirror.ts` | Mirrors NSNS HiPS sets (`nsns-tc8`, `nsns-rgb8`, `nsns-ohs8`) to `HIPS_CACHE_DIR` and writes `mirror-complete.json`. OHS and SHO share `nsns-ohs8`. The Gaia DR4 star map (`gaia-dr4-rgb8`, about 100 GB to download, 22 GB on disk) is mirrored only when named; then `node scripts/hips-allsky.ts gaia-dr4-rgb8` composes its Allsky image. |
+| `node scripts/hips-mirror.ts` | Mirrors NSNS HiPS sets (`nsns-tc8`, `nsns-rgb8`, `nsns-ohs8`) to `HIPS_CACHE_DIR` and writes `mirror-complete.json`. OHS and SHO share `nsns-ohs8`. The Gaia DR4 star map (`gaia-dr4-rgb8`, about 100 GB to download, 22 GB on disk) is mirrored only when named (or extracted from the release archives); then `node scripts/hips-allsky.ts gaia-dr4-rgb8` composes its Allsky image. |
 
 ---
 

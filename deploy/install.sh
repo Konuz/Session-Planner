@@ -8,8 +8,8 @@
 #   CF_TUNNEL_TOKEN  token tunelu z panelu Cloudflare do instalacji usługi cloudflared; bez niego skrypt pyta
 #                    o token, jeśli usługi jeszcze nie ma (zmienna wpisana w wierszu poleceń trafia do historii)
 #
-# Brakującą kopię NSNS i indeks Skyshota (ok. 5,1 GB) skrypt pobiera z wydania v0.1.0 na GitHubie,
-# a brakujący obraz Allsky mapy gwiazd Gaia DR4 składa z kafelków ESASky.
+# Brakujące kopie NSNS i mapy gwiazd Gaia DR4 oraz indeks Skyshota (razem ok. 28 GB) skrypt pobiera
+# z wydania v0.1.0 na GitHubie.
 
 set -euo pipefail
 
@@ -36,6 +36,19 @@ declare -A ASSET_SIZE=(
   [hips-proxy-nsns-ohs8-part1.tar]=1453854720
   [hips-proxy-nsns-ohs8-part2.tar]=1561169920
   [skyshot-data.tar]=882988544
+  [hips-proxy-gaia-dr4-rgb8-part01.tar]=1954191360
+  [hips-proxy-gaia-dr4-rgb8-part02.tar]=2023444480
+  [hips-proxy-gaia-dr4-rgb8-part03.tar]=1855600640
+  [hips-proxy-gaia-dr4-rgb8-part04.tar]=1674926080
+  [hips-proxy-gaia-dr4-rgb8-part05.tar]=2005452800
+  [hips-proxy-gaia-dr4-rgb8-part06.tar]=2061035520
+  [hips-proxy-gaia-dr4-rgb8-part07.tar]=1617111040
+  [hips-proxy-gaia-dr4-rgb8-part08.tar]=1695539200
+  [hips-proxy-gaia-dr4-rgb8-part09.tar]=2026004480
+  [hips-proxy-gaia-dr4-rgb8-part10.tar]=1800376320
+  [hips-proxy-gaia-dr4-rgb8-part11.tar]=1764935680
+  [hips-proxy-gaia-dr4-rgb8-part12.tar]=1952788480
+  [hips-proxy-gaia-dr4-rgb8-part13.tar]=236308480
 )
 declare -A ASSET_SHA=(
   [hips-proxy-nsns-tc8.tar]=47d5981498b95059fcc416d872ebb2fb6fba1ad26e3c3e23255af2b5e735001c
@@ -43,15 +56,31 @@ declare -A ASSET_SHA=(
   [hips-proxy-nsns-ohs8-part1.tar]=992d9613e1bc84c6997ef202225dbae2a1bebc20db7789da0fdaccd0f234622e
   [hips-proxy-nsns-ohs8-part2.tar]=e7558c17cdce53d9f49039df261b6072fad163558df1ca354b2bf573e51b9243
   [skyshot-data.tar]=3676a975eaf3ad1a3a7c497faa32cf4942abe2d13d498f3c6f24ddcddeba26c6
+  [hips-proxy-gaia-dr4-rgb8-part01.tar]=a445fded3ff19ebebe73d1bc74321d0f4275a0da033b5dd5646099aa13508a92
+  [hips-proxy-gaia-dr4-rgb8-part02.tar]=e303a18c8cee08928acd6845e9e87cbc8034f6f033b8450bb76a5ffc5c11a0c1
+  [hips-proxy-gaia-dr4-rgb8-part03.tar]=53ec02c045d8e180f884bb25e9159bd8110296e56059c8afa2ee5428ddb8a721
+  [hips-proxy-gaia-dr4-rgb8-part04.tar]=ea315f9b3ff596f1eb7a5b54323befe7ada4ca6f506ac2ef3d059adcabf45cd7
+  [hips-proxy-gaia-dr4-rgb8-part05.tar]=b80c2ecc55ad67f6a389f862270875f62c24779c9fd699548d5d3d5a5c078295
+  [hips-proxy-gaia-dr4-rgb8-part06.tar]=0a0f1907bd23014211d57057541ce18e3e97be3d3905201a3c19bedb9878b38a
+  [hips-proxy-gaia-dr4-rgb8-part07.tar]=390273ea0afaad50b79ad88af549fe307928e58c5a70b4a7e984fcac3a03655e
+  [hips-proxy-gaia-dr4-rgb8-part08.tar]=fd24ffc6680d1cd4d3a1923c4b784339fb29d81777d983c01b2a8d6a280e3cfd
+  [hips-proxy-gaia-dr4-rgb8-part09.tar]=48aa22f0cb9383f86ff19c77640b0869fa433831ba958ef91fe35ca58e27c57a
+  [hips-proxy-gaia-dr4-rgb8-part10.tar]=f495882b608e601a74bda20f4f3ee29d26fda79b4887500e44a37a5886b4b466
+  [hips-proxy-gaia-dr4-rgb8-part11.tar]=473c0d98100f291a95bd5f3887a546b25c409cf8cb8770aafb917a96a33ef088
+  [hips-proxy-gaia-dr4-rgb8-part12.tar]=49796072af9ed7e3293f0745886f40f6c6839e1368c0eb3571f436e5d97ea0cc
+  [hips-proxy-gaia-dr4-rgb8-part13.tar]=5289406a4cc7e44e78fcbe62cdd1823cc4e93128b2319d91468cf222196b0989
 )
 # Katalog docelowy w scripts/.cache → archiwa wydania, rozpakowywane w tej kolejności.
 release_assets() {
   case $1 in
     skyshot-data) echo skyshot-data.tar ;;
     hips-proxy/nsns-ohs8) echo hips-proxy-nsns-ohs8-part1.tar hips-proxy-nsns-ohs8-part2.tar ;;
+    hips-proxy/gaia-dr4-rgb8) printf 'hips-proxy-gaia-dr4-rgb8-part%02d.tar\n' {1..13} ;;
     hips-proxy/*) echo "hips-proxy-${1#hips-proxy/}.tar" ;;
   esac
 }
+# Katalog rozpakowywania obok celu; zostaje między uruchomieniami, żeby wznowić od pierwszej nierozpakowanej części.
+staging_dir() { printf '%s/.rozpakowanie-%s\n' "$(dirname "scripts/.cache/$1")" "$(basename "$1")"; }
 # Pobiera archiwum (przerwane pobieranie wznawia) i sprawdza jego SHA-256.
 fetch_asset() {
   local name=$1 file=$DOWNLOADS/$1
@@ -65,18 +94,21 @@ fetch_asset() {
 }
 # Rozpakowuje archiwa do katalogu tymczasowego obok celu i dopiero na końcu go podmienia: archiwa NSNS mają
 # mirror-complete.json na początku, więc przerwane rozpakowanie w miejscu wyglądałoby na pełną kopię.
+# Znacznik po każdej rozpakowanej części: ponowne uruchomienie nie pobiera jej drugi raz (Gaia ma 13 części).
 install_release_dir() {
   local target=scripts/.cache/$1 staging name
-  rm -rf "$(dirname "$target")"/.rozpakowanie-*
-  staging=$(mktemp -d "$(dirname "$target")/.rozpakowanie-XXXXXX")
+  staging=$(staging_dir "$1")
+  mkdir -p "$staging"
   for name in $(release_assets "$1"); do
+    [[ -f $staging/.$name.gotowe ]] && continue
     fetch_asset "$name"
     tar -xf "$DOWNLOADS/$name" -C "$staging"
+    touch "$staging/.$name.gotowe"
     rm -f "$DOWNLOADS/$name"
   done
   rm -rf "$target"
   mv "$staging/$(basename "$target")" "$target"
-  rmdir "$staging"
+  rm -rf "$staging"
 }
 
 # Całość w funkcji: bash czyta plik w trakcie wykonania, a git pull może go podmienić.
@@ -121,19 +153,21 @@ main() {
   SHARP_IGNORE_GLOBAL_LIBVIPS=1 npm ci
   node -e "import('sharp').then(() => console.log('sharp: OK'))"
 
-  step 'Dane z wydania (kopia NSNS i indeks Skyshota)'
+  step 'Dane z wydania (kopie NSNS i Gaia DR4, indeks Skyshota)'
   local dir name missing=() need=0 largest=0 free
   mkdir -p "$DOWNLOADS" scripts/.cache/hips-proxy
-  for dir in hips-proxy/nsns-tc8 hips-proxy/nsns-rgb8 hips-proxy/nsns-ohs8; do
+  for dir in hips-proxy/nsns-tc8 hips-proxy/nsns-rgb8 hips-proxy/nsns-ohs8 hips-proxy/gaia-dr4-rgb8; do
     [[ -f scripts/.cache/$dir/mirror-complete.json ]] || missing+=("$dir")
   done
   [[ -d scripts/.cache/skyshot-data/index ]] || missing+=(skyshot-data)
   if (( ${#missing[@]} == 0 )); then
-    info 'Kopia NSNS i indeks Skyshota są na miejscu.'
+    info 'Kopie NSNS i Gaia DR4 oraz indeks Skyshota są na miejscu.'
   else
     # Szczyt zajętości: wszystkie rozpakowane dane plus największe archiwum przed jego usunięciem.
+    # Części rozpakowane w przerwanym uruchomieniu już zajmują miejsce, więc się ich nie liczy.
     for dir in "${missing[@]}"; do
       for name in $(release_assets "$dir"); do
+        [[ -f $(staging_dir "$dir")/.$name.gotowe ]] && continue
         (( need += ASSET_SIZE[$name], largest = ASSET_SIZE[$name] > largest ? ASSET_SIZE[$name] : largest ))
       done
     done
@@ -144,7 +178,8 @@ main() {
   fi
 
   step 'Allsky mapy gwiazd Gaia DR4'
-  # ESASky nie ma obrazu Allsky, a bez niego kopuła w wyglądzie „Gaia DR4” zgłasza błąd pobierania. Skrypt składa
+  # ESASky nie ma obrazu Allsky, a bez niego kopuła w wyglądzie „Gaia DR4” zgłasza błąd pobierania. Archiwa
+  # z wydania go zawierają; ten krok działa, gdy katalog Gai powstał inaczej (pośrednik, hips-mirror). Skrypt składa
   # go z 768 kafelków rzędu 3: bierze je z dysku, a brakujące pobiera z ESA. Awaria ESA nie zatrzymuje instalacji.
   if [[ -f scripts/.cache/hips-proxy/gaia-dr4-rgb8/Norder3/Allsky.jpg ]]; then
     info 'Allsky mapy Gaia jest na miejscu.'
