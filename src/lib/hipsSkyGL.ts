@@ -76,6 +76,9 @@ void main() {
 // Kafelek 512² RGBA z mipmapami zajmuje ok. 1,33 MiB. Budżet mieści bieżący poziom i sąsiednie fragmenty pola.
 const MAX_LOADING = 6
 const MAX_TEXTURES = 112
+// Rząd 1 (najwyżej 48 kafelków, wstępnie pobierany przy pełnej kopule) zostaje poza pulą: po zbliżeniach nie wraca
+// z Cache Storage przy każdym oddaleniu.
+const RESIDENT_ORDER = 1
 const MAX_PRELOAD_LOADING = 2
 const PRELOAD_DELAY_MS = 250
 const FADE_MS = 200
@@ -131,18 +134,34 @@ export function createHipsSkyLayer(gl: WebGL2RenderingContext, survey: Survey, o
   }
 
   // Pobrania i animacja odświeżają płótno warstwy. Kopuła musi zareagować tylko na stan podkładu.
+  // Kopuła rysuje warstwę przy każdej zmianie widoku, po klatce przeglądarki. Gdy rysuje w kolejnych klatkach (ruch
+  // mapy, zoom), własna klatka warstwy byłaby drugim rysowaniem w tej samej klatce: pętla wtedy tylko czeka, a nowy
+  // kafelek albo krok przenikania narysuje kopuła. Po jej zatrzymaniu zaległy stan rysuje następna klatka pętli.
+  let pending = false
+  let ownDraw = false
+  let domeDrawAt = 0
+  let lastTickAt = 0
+  let domeFrames = 0
+  const tick = (t: number) => {
+    frameRequest = 0
+    if (disposed || gl.isContextLost()) return
+    const domeDrew = domeDrawAt > lastTickAt
+    lastTickAt = t
+    domeFrames = domeDrew ? domeFrames + 1 : 0
+    if (notifyDome) {
+      notifyDome = false
+      onLoaded()
+    } else if (domeFrames < 2 && pending && latestFrame) {
+      ownDraw = true
+      try { layer.draw(latestFrame) } finally { ownDraw = false }
+    }
+    if (domeDrew && !frameRequest) frameRequest = requestAnimationFrame(tick)
+  }
   const scheduleDraw = (allskyChanged = false) => {
     if (disposed) return
     notifyDome ||= allskyChanged
-    if (frameRequest) return
-    frameRequest = requestAnimationFrame(() => {
-      frameRequest = 0
-      if (disposed || gl.isContextLost()) return
-      if (notifyDome) {
-        notifyDome = false
-        onLoaded()
-      } else if (latestFrame) layer.draw(latestFrame)
-    })
+    pending = true
+    if (!frameRequest) frameRequest = requestAnimationFrame(tick)
   }
 
   const mesh = (m: TileMesh): Mesh => {
@@ -230,7 +249,7 @@ export function createHipsSkyLayer(gl: WebGL2RenderingContext, survey: Survey, o
   }
 
   function evict(keep: ReadonlySet<string>) {
-    const withTex = [...tiles.entries()].filter(([, t]) => t.image)
+    const withTex = [...tiles.entries()].filter(([, t]) => t.image && t.order !== RESIDENT_ORDER)
     let excess = withTex.length - MAX_TEXTURES
     if (excess <= 0) return
     withTex.sort((a, b) => a[1].lastDrawn - b[1].lastDrawn)
@@ -258,6 +277,12 @@ export function createHipsSkyLayer(gl: WebGL2RenderingContext, survey: Survey, o
       gl.clearColor(0, 0, 0, 0)
       gl.clear(gl.COLOR_BUFFER_BIT)
       const now = performance.now()
+      pending = false
+      if (!ownDraw) {
+        // Rysowanie kopuły: pętla warstwy sprawdza w następnej klatce, czy kopuła rysuje dalej.
+        domeDrawAt = now
+        if (!frameRequest) frameRequest = requestAnimationFrame(tick)
+      }
       if (allskyState === 'failed' && now - allskyFailedAt > RETRY_MS) allskyState = 'idle'
       if (allskyState === 'idle' && !allsky && f.allowDecode) void loadAllsky()
       const view = tileView(f)

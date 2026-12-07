@@ -18,6 +18,8 @@ function recordDraws() {
   let blendSource = 1
   let alpha = 1
   const paints: Paint[] = []
+  // Liczba rysowań warstwy (każde zaczyna się od `clear`) i tekstur w pamięci karty.
+  const stats = { layerDraws: 0, textures: 0 }
   const gl = new Proxy({
     BLEND: 1, ONE: 1, CONSTANT_ALPHA: 32771,
     canvas: { width: 128, height: 128 },
@@ -28,13 +30,14 @@ function recordDraws() {
     disable: () => { blending = false },
     blendFunc: (source: number) => { blendSource = source },
     blendColor: (_r: number, _g: number, _b: number, a: number) => { alpha = a },
-    createTexture: () => ({}),
+    createTexture: () => { stats.textures++; return {} },
+    deleteTexture: () => { stats.textures-- },
     bindTexture: (_target: number, t: typeof texture) => { texture = t },
     texImage2D: (...args: unknown[]) => { texture!.tile = (args.at(-1) as { tile: string }).tile },
-    clear: () => { paints.length = 0 },
+    clear: () => { paints.length = 0; stats.layerDraws++ },
     drawElements: () => { paints.push([texture!.tile!, blending && blendSource === 32771 ? alpha : 1]) },
   }, { get: (target, key) => Reflect.get(target, key) ?? (() => ({})) })
-  return { gl: gl as unknown as WebGL2RenderingContext, paints }
+  return { gl: gl as unknown as WebGL2RenderingContext, paints, stats }
 }
 
 const order3 = ['3/63', '3/127', '3/191', '3/255']
@@ -49,7 +52,7 @@ function setup(survey = SURVEYS.nsns) {
   const blocked = new Map<string, (blob: Blob) => void>()
   const waiting = new Map<string, Promise<Blob>>()
   const failed = new Set<string>()
-  const { gl, paints } = recordDraws()
+  const { gl, paints, stats } = recordDraws()
   vi.mocked(fetchTile).mockImplementation(async (_survey, order, npix) => {
     const tile = `${order}/${npix}`
     if (failed.has(tile)) throw new Error('brak kafelka')
@@ -86,7 +89,7 @@ function setup(survey = SURVEYS.nsns) {
   }
 
   return {
-    layer, draw, redraw, tick, animate,
+    layer, draw, redraw, tick, animate, stats,
     async show(arcsecPerPx: number) {
       draw(arcsecPerPx)
       await flush()
@@ -302,6 +305,78 @@ it('Gaia: po oddaleniu z rzędu 8 rysuje te same kafelki zapasowe bez wyliczania
     const elapsed = Date.now() - start
     expect(drawn).toEqual(expected)
     expect(elapsed).toBeLessThan(150)
+  } finally {
+    await flush()
+    sky.layer.dispose()
+  }
+}, 60_000)
+
+it('podczas ruchu mapy rysuje warstwę najwyżej raz na klatkę, także przy przenikaniu i nowym kafelku', async () => {
+  const sky = setup()
+  try {
+    await sky.show(80)
+    sky.hold('4/1023')
+    sky.draw(50)
+    await flush()
+    // Kopuła przesuwa mapę: w każdej klatce przeglądarki rysuje warstwę po jej własnej klatce.
+    const frame = () => {
+      const before = sky.stats.layerDraws
+      sky.tick(16)
+      sky.draw(50, 1)
+      return sky.stats.layerDraws - before
+    }
+    for (let i = 0; i < 3; i++) frame()
+    // Ostatni kafelek dociera w trakcie ruchu i zaczyna przenikanie.
+    sky.release('4/1023')
+    await flush()
+    expect(Array.from({ length: 16 }, frame)).toEqual(Array(16).fill(1))
+    // Po zatrzymaniu przenikanie kończy się własnymi klatkami warstwy.
+    expect(sky.animate(200)).toEqual(weighted(order4))
+  } finally {
+    sky.release('4/1023')
+    await flush()
+    sky.layer.dispose()
+  }
+})
+
+it('kafelki rzędu 1 przygotowane przy pełnej kopule zostają w pamięci karty po zbliżeniach', async () => {
+  const sky = setup()
+  const calls = vi.mocked(fetchTile).mockClear().mock.calls
+  const loadAll = async () => {
+    for (let i = 0; i < 12; i++) {
+      await flush()
+      sky.tick(16)
+    }
+  }
+  try {
+    // Pełna kopuła: podkład, a po chwili spokoju kafelki rzędu 1 na wypadek zbliżenia.
+    sky.draw(1000, 0, 1600, 1000)
+    await flush()
+    sky.tick(0)
+    sky.draw(1000, 300, 1600, 1000)
+    await loadAll()
+    await loadAll()
+    const order1 = calls.filter(([, order]) => order === 1).length
+    expect(order1).toBeGreaterThan(0)
+
+    // Zbliżenie i przesuwanie po wielu polach rzędu 5: więcej tekstur niż mieści pula.
+    for (let i = 0; i < 8; i++) {
+      const tilt = i * 8 * DEG
+      sky.draw(16, 16, 1600, 1000, [1, 0, 0, 0, Math.cos(tilt), -Math.sin(tilt), 0, Math.sin(tilt), Math.cos(tilt)])
+      await loadAll()
+    }
+    expect(calls.filter(([, order]) => order === 5).length).toBeGreaterThan(112)
+    // Pula szczegółów bez zmian; ponad nią tylko kafelki rzędu 1 i podkład.
+    expect(sky.stats.textures).toBeLessThanOrEqual(112 + order1 + 1)
+
+    // Oddalenie: przenikanie do podkładu, potem chwila spokoju, po której wraca wstępne pobieranie rzędu 1.
+    sky.draw(1000, 300, 1600, 1000)
+    await loadAll()
+    sky.draw(1000, 300, 1600, 1000)
+    await loadAll()
+    const again = calls.filter(([, order]) => order === 1).map(([, , npix]) => npix)
+    expect(again).toHaveLength(order1)
+    expect(new Set(again).size).toBe(order1)
   } finally {
     await flush()
     sky.layer.dispose()
