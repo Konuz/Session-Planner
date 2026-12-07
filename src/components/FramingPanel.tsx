@@ -1,6 +1,6 @@
 // Kadrowanie: zdjęcie DSS2 wokół obiektu w rzucie TAN i prostokąt matrycy z obrotem (PA od N przez E).
-import { ChartColumn, Eye, EyeOff, Layers2, Trash2 } from 'lucide-react'
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
+import { ChartColumn, Eye, EyeOff, Layers2, RefreshCw, Trash2 } from 'lucide-react'
+import { Fragment, lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { computeOptics } from '../lib/astro'
 import { parseDecCoordinate, parseRaCoordinate } from '../lib/coordinates'
 import { fieldOf } from '../lib/fieldTarget'
@@ -11,12 +11,15 @@ import { isDefaultLevels, normalizeLevels, tableValues } from '../lib/stretch'
 import { getOwnSkyImage, OwnPhotoMissingError } from '../lib/ownPhotoImage'
 import { getSkyImage, type SkyImageOptions } from '../lib/thumbs'
 import { useOwnPhotoKey, useTarget } from '../state/data'
-import { useStore, type FramingLayer as Layer } from '../state/store'
+import { useStore, type FramingLayer as Layer, type QuickOptics } from '../state/store'
 import { Range } from './Range'
 import { Select } from './Select'
 import { StretchDialog } from './StretchDialog'
 import { useActionFeedback } from './useActionFeedback'
 import { useObjectUrl } from './useObjectUrl'
+
+// Pola szybkiej konfiguracji z listą kamer ładowane dopiero po zaznaczeniu pola wyboru.
+const FramingQuickOptics = lazy(() => import('./FramingQuickOptics'))
 
 const SIZE = 800
 const IMAGE_ERROR = 'Nie udało się złożyć zdjęcia z kafelków HiPS'
@@ -87,13 +90,42 @@ export function FramingPanel() {
   const [stretchOpen, setStretchOpen] = useState(false)
   const drag = useRef<{ kind: 'move' | 'rotate' | 'pan'; startX: number; startY: number; startCenter: { xi: number; eta: number }; startPa: number } | null>(null)
 
-  const optics = useMemo(() => computeOptics(eq), [eq])
-  const comparedSets = useMemo(() => equipmentSets.flatMap((item, index) => comparedSetIds.includes(item.id) ? [{
-    id: item.id,
-    name: item.name,
-    optics: computeOptics(item.equipment),
-    color: `hsl(${(190 + index * 137.5) % 360} 95% 65%)`,
-  }] : []), [equipmentSets, comparedSetIds])
+  // Szybka konfiguracja zastępuje optykę zestawu tylko w tym widoku; w porównaniu dodaje się ją jako osobne ramki.
+  const quickOptics = framingView.quickOptics ?? null
+  const comparedQuick = framingView.comparedQuick ?? []
+  const quick = comparisonOpen ? null : quickOptics
+  const setQuickOptics = (patch: Partial<QuickOptics>) => {
+    const prev = useStore.getState().framingView.quickOptics
+    if (prev) setFramingView({ quickOptics: { ...prev, ...patch } })
+  }
+  const optics = useMemo(() => computeOptics(quick ? { ...quick, binning: eq.binning } : eq), [eq, quick])
+  const quickInfo = useMemo(() => quickOptics && computeOptics({ ...quickOptics, binning: eq.binning }), [quickOptics, eq.binning])
+  const hue = (index: number) => `hsl(${(190 + index * 137.5) % 360} 95% 65%)`
+  const comparedSets = useMemo(() => [
+    ...equipmentSets.flatMap((item, index) => comparedSetIds.includes(item.id) ? [{
+      id: item.id,
+      name: item.name,
+      optics: computeOptics(item.equipment),
+      color: hue(index),
+      quick: false,
+    }] : []),
+    // Kolory ramek szybkich konfiguracji ciągną dalej kolejność kolorów zestawów.
+    ...comparedQuick.map(({ n, optics: q }) => ({
+      id: `quick-${n}`,
+      name: `Szybka ${n}: ${q.apertureMm}/${q.focalLengthMm}${q.reducer === 1 ? '' : ` ×${fmtNum(q.reducer, 2)}`} · ${fmtNum(q.pixelUm, 2)} µm`,
+      optics: computeOptics({ ...q, binning: eq.binning }),
+      color: hue(equipmentSets.length + n - 1),
+      quick: true,
+    })),
+  ], [equipmentSets, comparedSetIds, comparedQuick, eq.binning])
+  const removeCompared = (item: { id: string; quick: boolean }) => item.quick
+    ? setFramingView({ comparedQuick: comparedQuick.filter(({ n }) => `quick-${n}` !== item.id) })
+    : setComparedSetIds((ids) => ids.filter((id) => id !== item.id))
+  const addQuickToComparison = () => {
+    if (!quickOptics) return
+    setFramingView({ comparedQuick: [...comparedQuick, { n: comparedQuick.reduce((m, q) => Math.max(m, q.n), 0) + 1, optics: quickOptics }] })
+    setFrameVisible(true)
+  }
   const availableSets = equipmentSets.filter((item) => !comparedSetIds.includes(item.id))
   const candidate = availableSets.find((item) => item.id === candidateId) ?? availableSets[0]
   const mosaic = framing.mosaic ?? DEFAULT_MOSAIC
@@ -425,6 +457,49 @@ export function FramingPanel() {
               setComparedSetIds((ids) => [...ids, candidate.id])
               setFrameVisible(true)
             }}>Dodaj do porównania</button>
+          </div>
+        ) : <div className="label">Kadr</div>}
+        <div className="field">
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontSize: 12, flex: 1 }}>
+              <input
+                type="checkbox"
+                checked={!!quickOptics}
+                onChange={(e) => setFramingView({
+                  quickOptics: e.target.checked
+                    ? { apertureMm: eq.apertureMm, focalLengthMm: eq.focalLengthMm, reducer: eq.reducer, cameraId: eq.cameraId, widthPx: eq.widthPx, heightPx: eq.heightPx, pixelUm: eq.pixelUm }
+                    : null,
+                })}
+              />
+              Szybka konfiguracja
+            </label>
+            {comparisonOpen && (
+              <button
+                className="button small icon-button ghost"
+                title="Usuń wszystkie ramki szybkiej konfiguracji"
+                aria-label="Usuń wszystkie ramki szybkiej konfiguracji"
+                disabled={!comparedQuick.length}
+                onClick={() => setFramingView({ comparedQuick: [] })}
+              >
+                <RefreshCw size={14} aria-hidden="true" />
+              </button>
+            )}
+          </div>
+          {quickOptics && quickInfo && (
+            <>
+              <Suspense fallback={<span className="dim" style={{ fontSize: 11 }}>Wczytywanie…</span>}>
+                <FramingQuickOptics value={quickOptics} onChange={setQuickOptics} />
+              </Suspense>
+              <span className="dim mono" style={{ fontSize: 11 }}>
+                f/{fmtNum(quickInfo.fRatio, 1)} · {fmtNum(quickInfo.focalMm, 0)} mm · {fmtNum(quickInfo.scaleArcsecPx, 2)}″/px
+                {comparisonOpen && ` · ${fmtNum(quickInfo.fovWdeg, 2)}° × ${fmtNum(quickInfo.fovHdeg, 2)}°`}
+              </span>
+              {comparisonOpen && <button className="button small" onClick={addQuickToComparison}>Dodaj do porównania</button>}
+            </>
+          )}
+        </div>
+        {comparisonOpen && (
+          <div className="field">
             {comparedSets.length > 0 && (
               <ul className="framing-comparison-list" aria-label="Porównywane zestawy">
                 {comparedSets.map((item) => (
@@ -437,7 +512,7 @@ export function FramingPanel() {
                       className="button small icon-button ghost"
                       title={`Usuń z porównania: ${item.name}`}
                       aria-label={`Usuń z porównania: ${item.name}`}
-                      onClick={() => setComparedSetIds((ids) => ids.filter((id) => id !== item.id))}
+                      onClick={() => removeCompared(item)}
                     >
                       <Trash2 size={15} aria-hidden="true" />
                     </button>
@@ -445,9 +520,9 @@ export function FramingPanel() {
                 ))}
               </ul>
             )}
-            <button className="button small ghost" disabled={!comparedSets.length} onClick={() => setComparedSetIds([])}>Wyczyść widok</button>
+            <button className="button small ghost" disabled={!comparedSets.length} onClick={() => { setComparedSetIds([]); setFramingView({ comparedQuick: [] }) }}>Wyczyść widok</button>
           </div>
-        ) : <div className="label">Kadr</div>}
+        )}
         <div className="field">
           <span className="label">Kąt pozycyjny (PA)</span>
           <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
@@ -562,6 +637,7 @@ export function FramingPanel() {
               {planItem ? 'Zapisz kadr w planie' : 'Dodaj do planu'}
             </button>
             <span className="action-status" role="status">{frameSaved ? feedback.message : ''}</span>
+            {quick && <p style={{ fontSize: 11.5, margin: 0, color: 'var(--warn)' }}>Szybka konfiguracja służy tylko do podglądu: plan liczy pole kadru i mozaikę z aktywnego zestawu.</p>}
             <p className="dim" style={{ fontSize: 11.5, margin: 0 }}>Przeciągnij prostokąt, aby przesunąć kadr, albo zdjęcie, aby przesunąć niebo pod kadrem. Uchwyt nad kadrem obraca go.</p>
           </>
         )}

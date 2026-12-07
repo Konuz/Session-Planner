@@ -103,6 +103,20 @@ export interface FramingViewState {
   candidateId: string
   frameVisible: boolean
   photoCenter: { objectIndex: number; raDeg: number; decDeg: number } | null
+  /** Szybka konfiguracja kadrowania zamiast optyki zestawu (tylko podgląd, bez zapisu w zestawie i planie); null: wyłączona. */
+  quickOptics: QuickOptics | null
+  /** Ramki szybkiej konfiguracji dodane do porównania pól widzenia (`n`: numer w podpisie). */
+  comparedQuick: { n: number; optics: QuickOptics }[]
+}
+
+export interface QuickOptics {
+  apertureMm: number
+  focalLengthMm: number
+  reducer: number
+  cameraId: string
+  widthPx: number
+  heightPx: number
+  pixelUm: number
 }
 
 export interface PlanItem {

@@ -8,6 +8,7 @@ import { displayName } from '../lib/catalog'
 import { fmtNum, fmtSize } from '../lib/format'
 import { readOwnPhoto } from '../lib/ownPhotoStorage'
 import { download } from '../lib/planExport'
+import { NumField } from '../components/NumField'
 import { Select } from '../components/Select'
 import { useActionFeedback } from '../components/useActionFeedback'
 import { backupFileName, backupText, parseBackup, restoreBackup } from '../state/backup'
@@ -22,31 +23,6 @@ const SENSOR_OPTIONS = [{ value: 'mono', label: 'Mono' }, { value: 'color', labe
 
 /** Formularz „Dodaj”: nowy zestaw albo sam teleskop lub sama kamera bieżącego zestawu. */
 type AddMode = 'set' | 'telescope' | 'camera'
-
-/** `value` null: puste pole; `onClear` dostaje pole puste albo z liczbą ≤ 0 (bez niego takie wpisy są pomijane). */
-function NumField({ label, value, onChange, onClear, step = 1, min = 0, unit }: { label: string; value: number | null; onChange: (v: number) => void; onClear?: () => void; step?: number; min?: number; unit?: string }) {
-  const [draft, setDraft] = useState<string | null>(null)
-  return (
-    <label className="field">
-      <span className="label">{label}{unit ? ` [${unit}]` : ''}</span>
-      <input
-        className="control figures"
-        type="number"
-        step={step}
-        min={min}
-        value={draft ?? (value === null ? '' : String(value))}
-        onChange={(e) => {
-          const raw = e.target.value
-          setDraft(raw)
-          const n = Number(raw)
-          if (raw.trim() !== '' && Number.isFinite(n) && n > 0) onChange(n)
-          else onClear?.()
-        }}
-        onBlur={() => setDraft(null)}
-      />
-    </label>
-  )
-}
 
 export default function EquipmentView() {
   const eq = useStore((s) => s.equipment)

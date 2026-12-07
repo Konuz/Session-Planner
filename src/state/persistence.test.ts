@@ -291,6 +291,8 @@ it('ustawienia kadrowania (framing i framingView) zachowują się po wyjściu z 
     candidateId: '2',
     frameVisible: false,
     photoCenter: { objectIndex: 7, raDeg: 84.0, decDeg: -5.2 },
+    quickOptics: { apertureMm: 80, focalLengthMm: 480, reducer: 0.8, cameraId: 'custom', widthPx: 3008, heightPx: 3008, pixelUm: 3.76 },
+    comparedQuick: [{ n: 1, optics: { apertureMm: 80, focalLengthMm: 480, reducer: 1, cameraId: 'custom', widthPx: 3008, heightPx: 3008, pixelUm: 3.76 } }],
   })
 
   // Wyjście z kadrowania na kopułę i inną kartę oraz powrót do tego samego obiektu.
@@ -314,5 +316,7 @@ it('ustawienia kadrowania (framing i framingView) zachowują się po wyjściu z 
     candidateId: '2',
     frameVisible: false,
     photoCenter: { objectIndex: 7, raDeg: 84.0, decDeg: -5.2 },
+    quickOptics: { apertureMm: 80, focalLengthMm: 480, reducer: 0.8, cameraId: 'custom', widthPx: 3008, heightPx: 3008, pixelUm: 3.76 },
+    comparedQuick: [{ n: 1, optics: { apertureMm: 80, focalLengthMm: 480, reducer: 1, cameraId: 'custom', widthPx: 3008, heightPx: 3008, pixelUm: 3.76 } }],
   })
 })

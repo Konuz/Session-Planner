@@ -35,6 +35,7 @@ export {
   type FramingViewState,
   type Location,
   type PlanItem,
+  type QuickOptics,
   type State,
   type Tab,
 } from './storeHelpers'
@@ -74,6 +75,8 @@ export const useStore = create<State>()(
         candidateId: '',
         frameVisible: true,
         photoCenter: null,
+        quickOptics: null,
+        comparedQuick: [],
       },
       framingStretch: {},
       plan: [],
