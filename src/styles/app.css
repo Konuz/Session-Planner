@@ -194,6 +194,13 @@ select option, select optgroup { background-color: var(--card-solid); color: var
   white-space: nowrap;
 }
 .button:hover { background: var(--accent); color: #000; text-decoration: none; }
+/* Napis wersalikami na środku w pionie: linia przycięta do wysokości wersalików i linii bazowej, więc pusta przestrzeń
+   pod linią bazową (na ogonki, których wersaliki nie mają) nie podnosi napisu. Działa tylko w kontenerze blokowym, nie we
+   flexie (anonimowy element z tekstem nie dostaje text-box), więc przyciski z samym tekstem są blokiem wyśrodkowanym przez
+   align-content; przyciski z ikonami zostają flexem. Bez obsługi text-box wszystko zostaje jak dotąd. */
+@supports (text-box: trim-both cap alphabetic) {
+  .button:not(:has(> *)) { display: inline-block; align-content: center; text-align: center; text-box: trim-both cap alphabetic; }
+}
 /* Główne wezwanie do działania: jak „Rozpocznij skanowanie”, tło cyjan/10, po najechaniu cyjan/25,
    biały tekst i przesuwająca się linia skanu z poświatą. */
 .button.primary { background: rgba(0, 224, 255, 0.1); font-weight: 700; transition-duration: 0.3s; }
