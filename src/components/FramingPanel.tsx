@@ -298,10 +298,9 @@ export function FramingPanel() {
   }
 
   return (
-    <div className="sky-stage framing-stage" style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 230px', background: '#000' }}>
-      <div style={{ position: 'relative', display: 'grid', placeItems: 'center', overflow: 'hidden', padding: 12, containerType: 'size' }}>
-        {/* Kwadrat wpisany w kolumnę: krótszy z wymiarów, żeby szeroki kadr nie chował się za panelem ustawień. */}
-        <div style={{ position: 'relative', width: 'min(100cqw, 100cqh)', aspectRatio: '1' }}>
+    <div className="sky-stage framing-stage">
+      <div className="framing-view">
+        <div className="framing-square">
           {shown && imageUrl ? (
             <img ref={imgRef} src={imageUrl} alt={`${o.id}, ${LAYERS[layer].caption}`} draggable={false} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', animation: 'fade-in .5s', transform: shiftX || shiftY ? `translate(${(shiftX / SIZE) * 100}%, ${(shiftY / SIZE) * 100}%)` : undefined, filter: stretched ? `url(#${STRETCH_FILTER_ID})` : undefined }} onError={() => {
               setImg(null)
@@ -438,7 +437,7 @@ export function FramingPanel() {
           </button>
         </div>
       </div>
-      <div style={{ borderLeft: '1px solid var(--border)', padding: 14, display: 'flex', flexDirection: 'column', gap: 12, overflow: 'auto' }}>
+      <div className="framing-controls">
         {comparisonOpen ? (
           <div className="field">
             <label className="label" htmlFor="framing-comparison-set">Zestaw do porównania</label>

@@ -859,6 +859,20 @@ input[type='checkbox']:indeterminate::after { content: ''; width: 8px; height: 2
 .favorites-confirm h2 svg { color: var(--accent); flex: none; }
 .favorites-confirm p { margin: 16px 0 24px; color: var(--text-2); font-size: 13px; line-height: 1.6; }
 .favorites-confirm-actions { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
+/* Kadrowanie: zdjęcie i panel ustawień obok siebie (panel przewija się w wysokości sceny). */
+.framing-stage { display: grid; grid-template-columns: minmax(0, 1fr) 230px; background: #000; }
+.framing-view { position: relative; display: grid; place-items: center; overflow: hidden; padding: 12px; container-type: size; }
+/* Kwadrat wpisany w kolumnę: krótszy z wymiarów, żeby szeroki kadr nie chował się za panelem ustawień. */
+.framing-square { position: relative; width: min(100cqw, 100cqh); aspect-ratio: 1; }
+.framing-controls { display: flex; flex-direction: column; gap: 12px; padding: 14px; overflow: auto; border-left: 1px solid var(--border); }
+/* Telefon: zdjęcie na całą szerokość na górze, panel ustawień pod nim w pełnej wysokości (przewija się strona). */
+@media (max-width: 760px) {
+  /* Bez przycinania sceny: lista „Warstwa” przy dolnej krawędzi panelu wychodzi nad pasek narzędzi. */
+  .framing-stage { grid-template-columns: minmax(0, 1fr); min-height: 0; overflow: visible; }
+  /* Kwadrat na szerokość ekranu, ale nie wyższy niż 3/4 okna (telefon w poziomie): wtedy wyśrodkowany w pasie. */
+  .framing-view { width: 100%; aspect-ratio: 1; max-height: 75svh; padding: 8px; }
+  .framing-controls { overflow: visible; border-left: 0; border-top: 1px solid var(--border); }
+}
 /* Poziomy zdjęcia kadru: przycisk w prawym górnym rogu zdjęcia i okno pod nim bez przyciemnienia tła (podgląd na żywo). */
 .button:is(.framing-stretch-button, .framing-eye-button, .framing-comparison-button) { position: absolute; top: 8px; width: 26px; height: 26px; min-height: 26px; padding: 0; }
 .framing-stretch-button { right: 8px; }
