@@ -72,7 +72,10 @@
 }
 
 * { box-sizing: border-box; }
-html, body, #root { height: 100%; }
+html, body { height: 100%; }
+/* Najmniej wysokość okna, ale rośnie z treścią: pasek górny przykleja się w obrębie #root, więc przy stałej wysokości
+   odklejał się po przewinięciu o mniej więcej jeden ekran. */
+#root { min-height: 100%; }
 html { scrollbar-gutter: stable; }
 body {
   margin: 0;

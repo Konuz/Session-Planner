@@ -38,8 +38,8 @@ const REVEAL_GAP_PX = 8
 
 /** Przewija stronę do karty środkowej, gdy zdjęcie kadru nie mieści się w całości na ekranie (na węższych ekranach
  *  karta stoi nad kartą obiektu z przyciskiem „Kadruj”). Na szerokim ekranie zwykle widać je obok, więc strona stoi.
- *  Cel liczony od początku dokumentu i od wysokości paska, nie od jego bieżącego położenia: pasek przykleja się tylko
- *  w obrębie #root (wysokość okna), więc niżej na stronie już go nie ma, a karta stoi tuż pod nim na górze strony. */
+ *  Położenia czytane po podmianie treści (przeglądarka mogła już przesunąć stronę, kotwicząc przewijanie przy karcie
+ *  obiektu), a cel liczony od początku dokumentu, tuż pod przyklejonym paskiem górnym. */
 function revealCenter(card: HTMLElement | null) {
   if (!card) return
   const topbar = document.querySelector<HTMLElement>('.topbar')
