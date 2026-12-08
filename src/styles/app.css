@@ -708,6 +708,7 @@ input[type='checkbox']:indeterminate::after { content: ''; width: 8px; height: 2
 @media (max-width: 650px) {
   .sky-toolbar > .button:not(.icon-button) { flex: 1 1 0; min-width: calc(50% - 4px); }
 }
+}
 /* Lista rozwijana warstw kopuły: otwiera się w górę nad paskiem narzędzi. */
 .layers-menu { position: relative; margin-left: auto; }
 .layers-menu .button { display: inline-flex; align-items: center; gap: 6px; }
@@ -864,20 +865,24 @@ input[type='checkbox']:indeterminate::after { content: ''; width: 8px; height: 2
 .favorites-confirm-actions { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
 /* Kadrowanie: zdjęcie i panel ustawień obok siebie (panel przewija się w wysokości sceny). */
 .framing-stage { display: grid; grid-template-columns: minmax(0, 1fr) 230px; background: #000; }
-.framing-view { position: relative; display: grid; place-items: center; overflow: hidden; padding: 12px; container-type: size; }
-/* Kwadrat wpisany w kolumnę: krótszy z wymiarów, żeby szeroki kadr nie chował się za panelem ustawień. */
-.framing-square { position: relative; width: min(100cqw, 100cqh); aspect-ratio: 1; }
+.framing-view { position: relative; overflow: hidden; container-type: size; }
+/* Kwadrat zdjęcia na środku okna, `--fill` razy większy od krótszego boku: pokrywa całe okno, nadmiar jest przycięty. */
+.framing-square { position: absolute; top: 50%; left: 50%; width: calc(min(100cqw, 100cqh) * var(--fill, 1)); aspect-ratio: 1; transform: translate(-50%, -50%); }
+/* Kierunki w lewym górnym, opis pola i źródła w prawym dolnym rogu okna (przyciski w prawym górnym). */
+.framing-compass, .framing-caption { position: absolute; z-index: 1; font-family: var(--mono); pointer-events: none; text-shadow: 0 0 3px #000, 0 0 3px #000; }
+.framing-compass { top: 10px; left: 12px; display: grid; gap: 2px; font-size: 12px; color: #fff; }
+.framing-caption { right: 10px; bottom: 8px; left: 10px; display: grid; justify-items: end; gap: 2px; font-size: 10px; line-height: 1.35; color: rgba(255, 255, 255, 0.75); text-align: right; }
 .framing-controls { display: flex; flex-direction: column; gap: 12px; padding: 14px; overflow: auto; border-left: 1px solid var(--border); }
 /* Telefon: zdjęcie na całą szerokość na górze, panel ustawień pod nim w pełnej wysokości (przewija się strona). */
 @media (max-width: 760px) {
   /* Bez przycinania sceny: lista „Warstwa” przy dolnej krawędzi panelu wychodzi nad pasek narzędzi. */
   .framing-stage { grid-template-columns: minmax(0, 1fr); min-height: 0; overflow: visible; }
   /* Kwadrat na szerokość ekranu, ale mieszczący się w oknie pod paskiem górnym (telefon w poziomie): wtedy wyśrodkowany w pasie. */
-  .framing-view { width: 100%; aspect-ratio: 1; max-height: max(200px, calc(100svh - 140px)); padding: 8px; }
+  .framing-view { width: 100%; aspect-ratio: 1; max-height: max(200px, calc(100svh - 140px)); }
   .framing-controls { overflow: visible; border-left: 0; border-top: 1px solid var(--border); }
 }
 /* Poziomy zdjęcia kadru: przycisk w prawym górnym rogu zdjęcia i okno pod nim bez przyciemnienia tła (podgląd na żywo). */
-.button:is(.framing-stretch-button, .framing-eye-button, .framing-comparison-button) { position: absolute; top: 8px; width: 26px; height: 26px; min-height: 26px; padding: 0; }
+.button:is(.framing-stretch-button, .framing-eye-button, .framing-comparison-button) { position: absolute; z-index: 2; top: 8px; width: 26px; height: 26px; min-height: 26px; padding: 0; }
 .framing-stretch-button { right: 8px; }
 .framing-eye-button { right: 40px; }
 .framing-comparison-button { right: 72px; }
