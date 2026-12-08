@@ -704,10 +704,10 @@ input[type='checkbox']:indeterminate::after { content: ''; width: 8px; height: 2
 .sky-toolbar .switch .track { width: 30px; height: 16px; }
 .sky-toolbar .switch .track::after { width: 10px; height: 10px; }
 .sky-toolbar .switch.on .track::after { left: 16px; }
-/* Telefon: mapy nieba i galaktyki dzielą pierwszy wiersz po połowie, odtwarzanie, czas i Warstwy idą do drugiego. */
+/* Telefon: mapa nieba, mapa galaktyki i kadrowanie dzielą pierwszy wiersz po równo, odtwarzanie, czas i Warstwy idą
+   do drugiego. Na najwęższych ekranach dłuższy napis łamie się na dwa wiersze, a przyciski wiersza mają równą wysokość. */
 @media (max-width: 650px) {
-  .sky-toolbar > .button:not(.icon-button) { flex: 1 1 0; min-width: calc(50% - 4px); }
-}
+  .sky-toolbar > .button:not(.icon-button) { flex: 1 1 calc(33.333% - 6px); align-self: stretch; min-width: 0; padding: 4px 6px; line-height: 1.25; text-align: center; white-space: normal; overflow-wrap: anywhere; }
 }
 /* Lista rozwijana warstw kopuły: otwiera się w górę nad paskiem narzędzi. */
 .layers-menu { position: relative; margin-left: auto; }

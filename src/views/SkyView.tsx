@@ -10,7 +10,7 @@ import { MoonCard, ObjectCard, OpticsCard, WeatherCard } from '../components/Sky
 import { SkyDome } from '../components/SkyDome'
 import { fmtTime } from '../lib/format'
 import { useCatalog, useNight, useTime } from '../state/data'
-import { useStore, type CenterMode } from '../state/store'
+import { useStore } from '../state/store'
 
 // Okno „Pozycja 3D” ładowane leniwie, ale bez Suspense: React 19 odsłania treść po pokazanym fallbacku najwcześniej
 // 300 ms po nim, więc okno czekało tyle mimo pobranego modułu. Moduł zaczyna się ładować już przy wskazaniu przycisku.
@@ -36,8 +36,8 @@ function hasWebGL2(): boolean {
 // Odstęp kadru od dolnej krawędzi przyklejonego paska górnego po przewinięciu.
 const REVEAL_GAP_PX = 8
 
-/** Przewija stronę do karty środkowej, gdy zdjęcie kadru nie mieści się w całości na ekranie (na węższych ekranach
- *  karta stoi nad kartą obiektu z przyciskiem „Kadruj”). Na szerokim ekranie zwykle widać je obok, więc strona stoi.
+/** Przewija stronę do karty środkowej, gdy zdjęcie kadru nie mieści się w całości na ekranie: przycisk „Kadrowanie”
+ *  jest pod sceną, a kadrowanie na telefonie jest wyższe od kopuły, więc zdjęcie wychodzi nad ekran. Gdy je widać, strona stoi.
  *  Położenia czytane po podmianie treści (przeglądarka mogła już przesunąć stronę, kotwicząc przewijanie przy karcie
  *  obiektu), a cel liczony od początku dokumentu, tuż pod przyklejonym paskiem górnym. */
 function revealCenter(card: HTMLElement | null) {
@@ -49,10 +49,6 @@ function revealCenter(card: HTMLElement | null) {
   const top = card.getBoundingClientRect().top + scrollY - (topbar?.offsetHeight ?? 0) - REVEAL_GAP_PX
   scrollTo({ top: Math.max(0, top), behavior: reduced ? 'auto' : 'smooth' })
 }
-
-const MODES: { id: CenterMode; label: string }[] = [
-  { id: 'dome', label: 'Mapa nieba' },
-]
 
 /** Odtwarzanie przebiegu nocy na kopule (1 s ≈ 12 min). */
 function PlaybackControls({ visible, playing, setPlaying }: { visible: boolean; playing: boolean; setPlaying: (playing: boolean) => void }) {
@@ -148,19 +144,16 @@ export function SkyView() {
     <>
       <div className="sky-grid">
         <div className="col">
-          <ObjectCard onDetails={() => setDetails(true)} onFrame={openFraming} />
+          <ObjectCard onDetails={() => setDetails(true)} />
           <MoonCard />
         </div>
         <section ref={centerRef} className="card sky-center">
           {mode === 'dome' && <SkyDome playing={playing} />}
           {mode === 'framing' && <FramingPanel />}
           <div className="sky-toolbar">
-            {MODES.map(({ id, label }) => (
-              <button key={id} className={`button small${mode === id ? ' active' : ''}`} onClick={() => setMode(id)}>
-                {label}
-              </button>
-            ))}
+            <button className={`button small${mode === 'dome' ? ' active' : ''}`} onClick={() => setMode('dome')}>Mapa nieba</button>
             <button className={`button small${space3DOpen ? ' active' : ''}`} data-space3d-opener disabled={freeRoam} title={freeRoam ? 'Mapa galaktyki wymaga wybranego obiektu' : undefined} onPointerEnter={() => void loadSpace3D().catch(() => {})} onFocus={() => void loadSpace3D().catch(() => {})} onClick={() => setSpace3DOpen(true)}>Mapa galaktyki</button>
+            <button className={`button small${mode === 'framing' ? ' active' : ''}`} onClick={openFraming}>Kadrowanie</button>
             <PlaybackControls visible={mode === 'dome'} playing={playing} setPlaying={setPlaying} />
           </div>
         </section>
