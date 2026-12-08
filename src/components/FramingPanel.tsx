@@ -1,6 +1,6 @@
 // Kadrowanie: zdjęcie DSS2 wokół obiektu w rzucie TAN i prostokąt matrycy z obrotem (PA od N przez E).
 import { ChartColumn, Eye, EyeOff, Layers2, RefreshCw, Trash2 } from 'lucide-react'
-import { Fragment, lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { computeOptics } from '../lib/astro'
 import { parseDecCoordinate, parseRaCoordinate } from '../lib/coordinates'
 import { fieldOf } from '../lib/fieldTarget'
@@ -21,7 +21,16 @@ import { useObjectUrl } from './useObjectUrl'
 // Pola szybkiej konfiguracji z listą kamer ładowane dopiero po zaznaczeniu pola wyboru.
 const FramingQuickOptics = lazy(() => import('./FramingQuickOptics'))
 
+// Krótszy bok okna zdjęcia w jednostkach SVG (i w pikselach pobieranego obrazu, gdy okno jest kwadratowe).
 const SIZE = 800
+// Zdjęcie wypełnia okno: jego kwadrat jest `fill` razy większy od krótszego boku okna (fill ≥ proporcja okna, w krokach
+// co 1/FILL_STEP, żeby zmiana rozmiaru okna nie pobierała zdjęcia przy każdym pikselu); nadmiar jest przycięty.
+// Krótszy bok pokazuje to samo pole co dotąd, dłuższy dalszą część nieba zamiast czarnych pasów.
+const FILL_STEP = 4
+const FILL_MAX = 4
+// Górna granica pobieranego obrazu [px]; powyżej (bardzo wydłużone okno) obraz jest tylko skalowany w górę.
+const MAX_IMAGE_PX = 2400
+const DEG = Math.PI / 180
 const IMAGE_ERROR = 'Nie udało się złożyć zdjęcia z kafelków HiPS'
 const DEFAULT_MOSAIC: Mosaic = { cols: 1, rows: 1, overlapPct: 15 }
 const MAX_PANELS_PER_SIDE = 5
@@ -85,6 +94,9 @@ export function FramingPanel() {
   const [coordinateError, setCoordinateError] = useState<string | null>(null)
   const [paDraft, setPaDraft] = useState<string | null>(null)
   const svgRef = useRef<SVGSVGElement>(null)
+  const viewRef = useRef<HTMLDivElement>(null)
+  // Proporcja okna zdjęcia (szerokość / wysokość, co 0,01) i krotność kwadratu zdjęcia; null przed pierwszym pomiarem.
+  const [view, setView] = useState<{ ratio: number; fill: number } | null>(null)
   const imgRef = useRef<HTMLImageElement>(null)
   const stretchButtonRef = useRef<HTMLButtonElement>(null)
   const [stretchOpen, setStretchOpen] = useState(false)
@@ -137,7 +149,16 @@ export function FramingPanel() {
   const diag = comparisonOpen ? comparisonDiag || Math.hypot(optics.fovWdeg, optics.fovHdeg) : Math.hypot(mosaicW, mosaicH)
   const objDeg = o ? o.majArcmin / 60 : 0
   const baseFov = Math.min(30, Math.max(0.3, diag * 1.6, objDeg * 1.4))
-  const imageFov = Math.round((baseFov / zoom) * 1000) / 1000
+  // Pole krótszego boku okna i pole całego kwadratu zdjęcia (rzut gnomoniczny: tangensy połówek pól rosną liniowo).
+  const viewFov = Math.round((baseFov / zoom) * 1000) / 1000
+  const fill = view?.fill ?? 1
+  const imageFov = fill === 1 ? viewFov : Math.round((2 * Math.atan(fill * Math.tan((viewFov / 2) * DEG)) / DEG) * 1000) / 1000
+  // Bok kwadratu w jednostkach SVG: krótszy bok okna to zawsze SIZE, więc linie i uchwyty mają dotychczasową wielkość.
+  const VB = SIZE * fill
+  const imagePx = Math.min(MAX_IMAGE_PX, Math.round(SIZE * fill))
+  const aspect = view ? Math.max(view.ratio, 1 / view.ratio) : 1
+  const longFov = (2 * Math.atan(Math.tan((viewFov / 2) * DEG) * aspect)) / DEG
+  const [visibleW, visibleH] = (view?.ratio ?? 1) >= 1 ? [longFov, viewFov] : [viewFov, longFov]
   const center = o ? { raDeg: framing.raDeg ?? o.raDeg, decDeg: framing.decDeg ?? o.decDeg } : null
   const imageRa = o ? (photoCenter?.objectIndex === o.i ? photoCenter.raDeg : center?.raDeg ?? o.raDeg) : null
   const imageDec = o ? (photoCenter?.objectIndex === o.i ? photoCenter.decDeg : center?.decDeg ?? o.decDeg) : null
@@ -167,6 +188,25 @@ export function FramingPanel() {
     return () => el.removeEventListener('wheel', onWheel)
   }, [hasView])
 
+  // Pomiar okna przed pierwszym malowaniem: zdjęcie pobierane od razu w rozmiarze wypełniającym okno.
+  useLayoutEffect(() => {
+    const el = viewRef.current
+    if (!el) return
+    const measure = () => {
+      const w = el.clientWidth
+      const h = el.clientHeight
+      if (!w || !h) return
+      const ratio = Math.round((w / h) * 100) / 100
+      const nextFill = Math.min(FILL_MAX, Math.ceil(Math.max(w / h, h / w) * FILL_STEP - 1e-9) / FILL_STEP)
+      setView((prev) => (prev?.ratio === ratio && prev.fill === nextFill ? prev : { ratio, fill: nextFill }))
+    }
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [hasView])
+  const measured = view !== null
+
   useEffect(() => {
     if (!center) return
     setCoordinateInput({ ra: fmtRa(center.raDeg), dec: fmtDec(center.decDeg) })
@@ -181,7 +221,7 @@ export function FramingPanel() {
   }, [imageDec, layerCovered])
 
   useEffect(() => {
-    if (!o || imageRa === null || imageDec === null) return
+    if (!o || imageRa === null || imageDec === null || !measured) return
     const ctrl = new AbortController()
     const opts = LAYERS[layer]
     setErr(null)
@@ -189,8 +229,8 @@ export function FramingPanel() {
     let previewFailed = false
     const where = { raDeg: imageRa, decDeg: imageDec, fovDeg: imageFov, layer }
     const load = (layerOpts: SkyImageOptions) => ownId
-      ? getOwnSkyImage(photoKey, ownId, { raDeg: imageRa, decDeg: imageDec, fovDeg: imageFov, sizePx: SIZE }, ctrl.signal, layerOpts)
-      : getSkyImage(imageRa, imageDec, imageFov, SIZE, ctrl.signal, layerOpts)
+      ? getOwnSkyImage(photoKey, ownId, { raDeg: imageRa, decDeg: imageDec, fovDeg: imageFov, sizePx: imagePx }, ctrl.signal, layerOpts)
+      : getSkyImage(imageRa, imageDec, imageFov, imagePx, ctrl.signal, layerOpts)
     load({ ...opts, coarser: 2 })
       .then((blob) => !ctrl.signal.aborted && setImg((prev) => (prev?.key === imageKey && prev.sharp ? prev : { key: imageKey, blob, sharp: false, ...where })))
       .catch((e: Error) => {
@@ -205,7 +245,7 @@ export function FramingPanel() {
         else if (e.name !== 'AbortError' && previewFailed) setErr(IMAGE_ERROR)
       })
     return () => ctrl.abort()
-  }, [o, imageRa, imageDec, imageFov, layer, imageKey, ownId, photoKey, removeOwnPhoto])
+  }, [o, imageRa, imageDec, imageFov, imagePx, measured, layer, imageKey, ownId, photoKey, removeOwnPhoto])
 
   if (!o || !center) return <div className="sky-stage empty" style={{ display: 'grid', placeItems: 'center' }}>Wybierz obiekt, aby kadrować.</div>
 
@@ -214,26 +254,26 @@ export function FramingPanel() {
   const offset = gnomonic(imgCenter, center)
   const offsetValid = Number.isFinite(offset.xi) && Number.isFinite(offset.eta)
   const rawShown = img && img.layer === layer && img.fovDeg === imageFov ? img : null
-  const rawShownAt = rawShown ? tangentToPixel(gnomonic(imgCenter, rawShown), imageFov, SIZE) : [SIZE / 2, SIZE / 2]
+  const rawShownAt = rawShown ? tangentToPixel(gnomonic(imgCenter, rawShown), imageFov, VB) : [VB / 2, VB / 2]
   const shown = rawShown && Number.isFinite(rawShownAt[0]) && Number.isFinite(rawShownAt[1]) ? rawShown : null
-  const shownAt = shown ? rawShownAt : [SIZE / 2, SIZE / 2]
-  const shiftX = shownAt[0] - SIZE / 2 + (pan?.[0] ?? 0)
-  const shiftY = shownAt[1] - SIZE / 2 + (pan?.[1] ?? 0)
-  const corners = offsetValid ? frameCorners(offset, mosaicW, mosaicH, framing.paDeg).map((c) => tangentToPixel(c, imageFov, SIZE)) : []
+  const shownAt = shown ? rawShownAt : [VB / 2, VB / 2]
+  const shiftX = shownAt[0] - VB / 2 + (pan?.[0] ?? 0)
+  const shiftY = shownAt[1] - VB / 2 + (pan?.[1] ?? 0)
+  const corners = offsetValid ? frameCorners(offset, mosaicW, mosaicH, framing.paDeg).map((c) => tangentToPixel(c, imageFov, VB)) : []
   const fovFrames = !offsetValid ? [] : comparisonOpen
     ? comparedSets.map(({ id, name, color, optics }) => ({
         id, name, color,
-        corners: frameCorners(offset, optics.fovWdeg, optics.fovHdeg, framing.paDeg).map((c) => tangentToPixel(c, imageFov, SIZE)),
+        corners: frameCorners(offset, optics.fovWdeg, optics.fovHdeg, framing.paDeg).map((c) => tangentToPixel(c, imageFov, VB)),
       }))
     : [{ id: activeEquipmentSetId, name: undefined, color: '#00e0ff', corners }]
   const panelCount = mosaic.cols * mosaic.rows
   const panels = offsetValid && panelCount > 1
     ? mosaicOffsets(offset, optics.fovWdeg, optics.fovHdeg, framing.paDeg, mosaic).map((t) => ({
-        center: tangentToPixel(t, imageFov, SIZE),
-        corners: frameCorners(t, optics.fovWdeg, optics.fovHdeg, framing.paDeg).map((c) => tangentToPixel(c, imageFov, SIZE)),
+        center: tangentToPixel(t, imageFov, VB),
+        corners: frameCorners(t, optics.fovWdeg, optics.fovHdeg, framing.paDeg).map((c) => tangentToPixel(c, imageFov, VB)),
       }))
     : []
-  const centerPx = offsetValid ? tangentToPixel(offset, imageFov, SIZE) : [SIZE / 2, SIZE / 2]
+  const centerPx = offsetValid ? tangentToPixel(offset, imageFov, VB) : [VB / 2, VB / 2]
   const topMid: [number, number] = corners.length >= 2 ? [(corners[0][0] + corners[1][0]) / 2, (corners[0][1] + corners[1][1]) / 2] : [centerPx[0], centerPx[1]]
   const upLen = Math.hypot(topMid[0] - centerPx[0], topMid[1] - centerPx[1]) || 1
   const up: [number, number] = [(topMid[0] - centerPx[0]) / upLen, (topMid[1] - centerPx[1]) / upLen]
@@ -258,7 +298,7 @@ export function FramingPanel() {
 
   const toSvg = (e: React.PointerEvent) => {
     const r = svgRef.current!.getBoundingClientRect()
-    return [((e.clientX - r.left) / r.width) * SIZE, ((e.clientY - r.top) / r.height) * SIZE] as [number, number]
+    return [((e.clientX - r.left) / r.width) * VB, ((e.clientY - r.top) / r.height) * VB] as [number, number]
   }
   const startFrameDrag = (e: React.PointerEvent<SVGPolygonElement>) => {
     e.currentTarget.setPointerCapture(e.pointerId)
@@ -272,8 +312,8 @@ export function FramingPanel() {
     if (d.kind === 'pan') {
       setPan([px - d.startX, py - d.startY])
     } else if (d.kind === 'move') {
-      const start = tangentToPixel(d.startCenter, imageFov, SIZE)
-      const t = pixelToTangent(start[0] + px - d.startX, start[1] + py - d.startY, imageFov, SIZE)
+      const start = tangentToPixel(d.startCenter, imageFov, VB)
+      const t = pixelToTangent(start[0] + px - d.startX, start[1] + py - d.startY, imageFov, VB)
       const c = gnomonicInverse(imgCenter, t)
       setFraming({ raDeg: c.raDeg, decDeg: c.decDeg })
     } else {
@@ -291,18 +331,18 @@ export function FramingPanel() {
     setPan(null)
     const [dx, dy] = pan
     if (Math.hypot(dx, dy) < 3) return
-    const view = gnomonicInverse(imgCenter, pixelToTangent(SIZE / 2 - dx, SIZE / 2 - dy, imageFov, SIZE))
-    const frame = gnomonicInverse(imgCenter, pixelToTangent(centerPx[0] - dx, centerPx[1] - dy, imageFov, SIZE))
-    setPhotoCenter({ objectIndex: o.i, raDeg: view.raDeg, decDeg: view.decDeg })
+    const photo = gnomonicInverse(imgCenter, pixelToTangent(VB / 2 - dx, VB / 2 - dy, imageFov, VB))
+    const frame = gnomonicInverse(imgCenter, pixelToTangent(centerPx[0] - dx, centerPx[1] - dy, imageFov, VB))
+    setPhotoCenter({ objectIndex: o.i, raDeg: photo.raDeg, decDeg: photo.decDeg })
     setFraming({ raDeg: frame.raDeg, decDeg: frame.decDeg })
   }
 
   return (
     <div className="sky-stage framing-stage">
-      <div className="framing-view">
-        <div className="framing-square">
+      <div ref={viewRef} className="framing-view">
+        <div className="framing-square" style={{ '--fill': fill } as CSSProperties}>
           {shown && imageUrl ? (
-            <img ref={imgRef} src={imageUrl} alt={`${o.id}, ${LAYERS[layer].caption}`} draggable={false} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', animation: 'fade-in .5s', transform: shiftX || shiftY ? `translate(${(shiftX / SIZE) * 100}%, ${(shiftY / SIZE) * 100}%)` : undefined, filter: stretched ? `url(#${STRETCH_FILTER_ID})` : undefined }} onError={() => {
+            <img ref={imgRef} src={imageUrl} alt={`${o.id}, ${LAYERS[layer].caption}`} draggable={false} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', animation: 'fade-in .5s', transform: shiftX || shiftY ? `translate(${(shiftX / VB) * 100}%, ${(shiftY / VB) * 100}%)` : undefined, filter: stretched ? `url(#${STRETCH_FILTER_ID})` : undefined }} onError={() => {
               setImg(null)
               setErr(IMAGE_ERROR)
             }} />
@@ -325,7 +365,7 @@ export function FramingPanel() {
           )}
           <svg
             ref={svgRef}
-            viewBox={`0 0 ${SIZE} ${SIZE}`}
+            viewBox={`0 0 ${VB} ${VB}`}
             style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', touchAction: 'none', userSelect: 'none', cursor: pan ? 'grabbing' : 'grab' }}
             onPointerDown={(e) => {
               // Kadr i uchwyt ustawiły już swoje przeciąganie; w pozostałym miejscu przeciąga się zdjęcie.
@@ -343,7 +383,7 @@ export function FramingPanel() {
           >
             {frameVisible && (
               <g stroke="rgba(255,255,255,0.25)" strokeWidth="1">
-                <path d={`M${SIZE / 2 - 10} ${SIZE / 2}h20M${SIZE / 2} ${SIZE / 2 - 10}v20`} />
+                <path d={`M${VB / 2 - 10} ${VB / 2}h20M${VB / 2} ${VB / 2 - 10}v20`} />
               </g>
             )}
             {frameVisible && fovFrames.map((item) => (
@@ -389,53 +429,50 @@ export function FramingPanel() {
             />
             <circle cx={centerPx[0]} cy={centerPx[1]} r="4" fill="#00e0ff" style={{ pointerEvents: 'none' }} />
             </>)}
-            <text x="18" y="34" fill="#fff" fontSize="22" fontFamily="var(--mono)">N ↑</text>
-            <text x="18" y="62" fill="#fff" fontSize="22" fontFamily="var(--mono)">← E</text>
-            <g fill="rgba(255,255,255,0.6)" fontSize="11" textAnchor="end" fontFamily="var(--mono)">
-              {!comparisonOpen && (
-                <text x={SIZE - 18} y={SIZE - 35}>pole kadru {fmtNum(optics.fovWdeg, 2)}° × {fmtNum(optics.fovHdeg, 2)}°</text>
-              )}
-              <text x={SIZE - 18} y={SIZE - 20}>
-                pole zdjęcia {fmtNum(imageFov, 2)}° · {LAYERS[layer].caption} · {SURVEYS[LAYERS[layer].survey].credit}
-                {img?.key === imageKey ? (img.sharp ? '' : ' · podgląd') : shown ? ' · wczytywanie' : ''}
-                {ownId && img?.key === imageKey ? ' · moje zdjęcie' : ''}
-                {stretched ? ' · rozciągnięte' : ''}
-              </text>
-            </g>
           </svg>
-          <button
-            className={`button small icon-button framing-comparison-button${comparisonOpen ? ' on' : ''}`}
-            title="Porównaj pola widzenia"
-            aria-label="Porównaj pola widzenia"
-            aria-pressed={comparisonOpen}
-            onClick={() => {
-              if (!comparisonOpen) setFrameVisible(true)
-              setComparisonOpen(!comparisonOpen)
-            }}
-          >
-            <Layers2 size={14} aria-hidden="true" />
-          </button>
-          <button
-            className={`button small icon-button framing-eye-button${frameVisible ? '' : ' on'}`}
-            title={frameVisible ? 'Ukryj pole kadru' : 'Pokaż pole kadru'}
-            aria-label={frameVisible ? 'Ukryj pole kadru' : 'Pokaż pole kadru'}
-            aria-pressed={!frameVisible}
-            data-keeps-stretch
-            onClick={() => setFrameVisible((v) => !v)}
-          >
-            {frameVisible ? <Eye size={14} aria-hidden="true" /> : <EyeOff size={14} aria-hidden="true" />}
-          </button>
-          <button
-            ref={stretchButtonRef}
-            className={`button small icon-button framing-stretch-button${stretchOpen || stretched ? ' on' : ''}`}
-            title="Histogram i poziomy zdjęcia"
-            aria-label="Histogram i poziomy zdjęcia"
-            aria-haspopup="dialog"
-            onClick={() => setStretchOpen((v) => !v)}
-          >
-            <ChartColumn size={14} aria-hidden="true" />
-          </button>
         </div>
+        <div className="framing-compass" aria-hidden="true"><span>N ↑</span><span>← E</span></div>
+        <div className="framing-caption">
+          {!comparisonOpen && <span>pole kadru {fmtNum(optics.fovWdeg, 2)}° × {fmtNum(optics.fovHdeg, 2)}°</span>}
+          <span>
+            pole widoku {fmtNum(visibleW, 2)}° × {fmtNum(visibleH, 2)}° · {LAYERS[layer].caption} · {SURVEYS[LAYERS[layer].survey].credit}
+            {img?.key === imageKey ? (img.sharp ? '' : ' · podgląd') : shown ? ' · wczytywanie' : ''}
+            {ownId && img?.key === imageKey ? ' · moje zdjęcie' : ''}
+            {stretched ? ' · rozciągnięte' : ''}
+          </span>
+        </div>
+        <button
+          className={`button small icon-button framing-comparison-button${comparisonOpen ? ' on' : ''}`}
+          title="Porównaj pola widzenia"
+          aria-label="Porównaj pola widzenia"
+          aria-pressed={comparisonOpen}
+          onClick={() => {
+            if (!comparisonOpen) setFrameVisible(true)
+            setComparisonOpen(!comparisonOpen)
+          }}
+        >
+          <Layers2 size={14} aria-hidden="true" />
+        </button>
+        <button
+          className={`button small icon-button framing-eye-button${frameVisible ? '' : ' on'}`}
+          title={frameVisible ? 'Ukryj pole kadru' : 'Pokaż pole kadru'}
+          aria-label={frameVisible ? 'Ukryj pole kadru' : 'Pokaż pole kadru'}
+          aria-pressed={!frameVisible}
+          data-keeps-stretch
+          onClick={() => setFrameVisible((v) => !v)}
+        >
+          {frameVisible ? <Eye size={14} aria-hidden="true" /> : <EyeOff size={14} aria-hidden="true" />}
+        </button>
+        <button
+          ref={stretchButtonRef}
+          className={`button small icon-button framing-stretch-button${stretchOpen || stretched ? ' on' : ''}`}
+          title="Histogram i poziomy zdjęcia"
+          aria-label="Histogram i poziomy zdjęcia"
+          aria-haspopup="dialog"
+          onClick={() => setStretchOpen((v) => !v)}
+        >
+          <ChartColumn size={14} aria-hidden="true" />
+        </button>
       </div>
       <div className="framing-controls">
         {comparisonOpen ? (

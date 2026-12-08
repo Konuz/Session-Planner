@@ -194,6 +194,13 @@ select option, select optgroup { background-color: var(--card-solid); color: var
   white-space: nowrap;
 }
 .button:hover { background: var(--accent); color: #000; text-decoration: none; }
+/* Napis wersalikami na środku w pionie: linia przycięta do wysokości wersalików i linii bazowej, więc pusta przestrzeń
+   pod linią bazową (na ogonki, których wersaliki nie mają) nie podnosi napisu. Działa tylko w kontenerze blokowym, nie we
+   flexie (anonimowy element z tekstem nie dostaje text-box), więc przyciski z samym tekstem są blokiem wyśrodkowanym przez
+   align-content; przyciski z ikonami zostają flexem. Bez obsługi text-box wszystko zostaje jak dotąd. */
+@supports (text-box: trim-both cap alphabetic) {
+  .button:not(:has(> *)) { display: inline-block; align-content: center; text-align: center; text-box: trim-both cap alphabetic; }
+}
 /* Główne wezwanie do działania: jak „Rozpocznij skanowanie”, tło cyjan/10, po najechaniu cyjan/25,
    biały tekst i przesuwająca się linia skanu z poświatą. */
 .button.primary { background: rgba(0, 224, 255, 0.1); font-weight: 700; transition-duration: 0.3s; }
@@ -704,9 +711,10 @@ input[type='checkbox']:indeterminate::after { content: ''; width: 8px; height: 2
 .sky-toolbar .switch .track { width: 30px; height: 16px; }
 .sky-toolbar .switch .track::after { width: 10px; height: 10px; }
 .sky-toolbar .switch.on .track::after { left: 16px; }
-/* Telefon: mapy nieba i galaktyki dzielą pierwszy wiersz po połowie, odtwarzanie, czas i Warstwy idą do drugiego. */
+/* Telefon: mapa nieba, mapa galaktyki i kadrowanie dzielą pierwszy wiersz po równo, odtwarzanie, czas i Warstwy idą
+   do drugiego. Na najwęższych ekranach dłuższy napis łamie się na dwa wiersze, a przyciski wiersza mają równą wysokość. */
 @media (max-width: 650px) {
-  .sky-toolbar > .button:not(.icon-button) { flex: 1 1 0; min-width: calc(50% - 4px); }
+  .sky-toolbar > .button:not(.icon-button) { flex: 1 1 calc(33.333% - 6px); align-self: stretch; min-width: 0; padding: 4px 6px; line-height: 1.25; text-align: center; white-space: normal; overflow-wrap: anywhere; }
 }
 /* Lista rozwijana warstw kopuły: otwiera się w górę nad paskiem narzędzi. */
 .layers-menu { position: relative; margin-left: auto; }
@@ -864,20 +872,24 @@ input[type='checkbox']:indeterminate::after { content: ''; width: 8px; height: 2
 .favorites-confirm-actions { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
 /* Kadrowanie: zdjęcie i panel ustawień obok siebie (panel przewija się w wysokości sceny). */
 .framing-stage { display: grid; grid-template-columns: minmax(0, 1fr) 230px; background: #000; }
-.framing-view { position: relative; display: grid; place-items: center; overflow: hidden; padding: 12px; container-type: size; }
-/* Kwadrat wpisany w kolumnę: krótszy z wymiarów, żeby szeroki kadr nie chował się za panelem ustawień. */
-.framing-square { position: relative; width: min(100cqw, 100cqh); aspect-ratio: 1; }
+.framing-view { position: relative; overflow: hidden; container-type: size; }
+/* Kwadrat zdjęcia na środku okna, `--fill` razy większy od krótszego boku: pokrywa całe okno, nadmiar jest przycięty. */
+.framing-square { position: absolute; top: 50%; left: 50%; width: calc(min(100cqw, 100cqh) * var(--fill, 1)); aspect-ratio: 1; transform: translate(-50%, -50%); }
+/* Kierunki w lewym górnym, opis pola i źródła w prawym dolnym rogu okna (przyciski w prawym górnym). */
+.framing-compass, .framing-caption { position: absolute; z-index: 1; font-family: var(--mono); pointer-events: none; text-shadow: 0 0 3px #000, 0 0 3px #000; }
+.framing-compass { top: 10px; left: 12px; display: grid; gap: 2px; font-size: 12px; color: #fff; }
+.framing-caption { right: 10px; bottom: 8px; left: 10px; display: grid; justify-items: end; gap: 2px; font-size: 10px; line-height: 1.35; color: rgba(255, 255, 255, 0.75); text-align: right; }
 .framing-controls { display: flex; flex-direction: column; gap: 12px; padding: 14px; overflow: auto; border-left: 1px solid var(--border); }
 /* Telefon: zdjęcie na całą szerokość na górze, panel ustawień pod nim w pełnej wysokości (przewija się strona). */
 @media (max-width: 760px) {
   /* Bez przycinania sceny: lista „Warstwa” przy dolnej krawędzi panelu wychodzi nad pasek narzędzi. */
   .framing-stage { grid-template-columns: minmax(0, 1fr); min-height: 0; overflow: visible; }
   /* Kwadrat na szerokość ekranu, ale mieszczący się w oknie pod paskiem górnym (telefon w poziomie): wtedy wyśrodkowany w pasie. */
-  .framing-view { width: 100%; aspect-ratio: 1; max-height: max(200px, calc(100svh - 140px)); padding: 8px; }
+  .framing-view { width: 100%; aspect-ratio: 1; max-height: max(200px, calc(100svh - 140px)); }
   .framing-controls { overflow: visible; border-left: 0; border-top: 1px solid var(--border); }
 }
 /* Poziomy zdjęcia kadru: przycisk w prawym górnym rogu zdjęcia i okno pod nim bez przyciemnienia tła (podgląd na żywo). */
-.button:is(.framing-stretch-button, .framing-eye-button, .framing-comparison-button) { position: absolute; top: 8px; width: 26px; height: 26px; min-height: 26px; padding: 0; }
+.button:is(.framing-stretch-button, .framing-eye-button, .framing-comparison-button) { position: absolute; z-index: 2; top: 8px; width: 26px; height: 26px; min-height: 26px; padding: 0; }
 .framing-stretch-button { right: 8px; }
 .framing-eye-button { right: 40px; }
 .framing-comparison-button { right: 72px; }

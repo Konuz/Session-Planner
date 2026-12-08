@@ -39,7 +39,7 @@ function FieldFrameOverlay({ center, frameCenter, fovDeg }: { center: Field; fra
   )
 }
 
-export const ObjectCard = memo(function ObjectCard({ onDetails, onFrame }: { onDetails: () => void; onFrame: () => void }) {
+export const ObjectCard = memo(function ObjectCard({ onDetails }: { onDetails: () => void }) {
   const o = useTarget()
   const selected = useSelected()
   const photoKey = useOwnPhotoKey(o)
@@ -120,9 +120,6 @@ export const ObjectCard = memo(function ObjectCard({ onDetails, onFrame }: { onD
           <div className="object-actions">
             <button className="button small" onClick={onDetails} disabled={free} title={free ? 'Szczegóły są dostępne po wybraniu obiektu' : undefined}>
               Szczegóły obiektu
-            </button>
-            <button className="button small" onClick={onFrame}>
-              Kadruj
             </button>
             <button className={`button small${inPlan ? ' active' : ''}`} onClick={() => { addToPlan(o.i, o.id, fieldOf(o)); setTab('planner') }} disabled={inPlan}>
               {inPlan ? 'W planie' : 'Do planu'}
