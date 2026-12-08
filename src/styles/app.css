@@ -869,8 +869,8 @@ input[type='checkbox']:indeterminate::after { content: ''; width: 8px; height: 2
 @media (max-width: 760px) {
   /* Bez przycinania sceny: lista „Warstwa” przy dolnej krawędzi panelu wychodzi nad pasek narzędzi. */
   .framing-stage { grid-template-columns: minmax(0, 1fr); min-height: 0; overflow: visible; }
-  /* Kwadrat na szerokość ekranu, ale nie wyższy niż 3/4 okna (telefon w poziomie): wtedy wyśrodkowany w pasie. */
-  .framing-view { width: 100%; aspect-ratio: 1; max-height: 75svh; padding: 8px; }
+  /* Kwadrat na szerokość ekranu, ale mieszczący się w oknie pod paskiem górnym (telefon w poziomie): wtedy wyśrodkowany w pasie. */
+  .framing-view { width: 100%; aspect-ratio: 1; max-height: max(200px, calc(100svh - 140px)); padding: 8px; }
   .framing-controls { overflow: visible; border-left: 0; border-top: 1px solid var(--border); }
 }
 /* Poziomy zdjęcia kadru: przycisk w prawym górnym rogu zdjęcia i okno pod nim bez przyciemnienia tła (podgląd na żywo). */

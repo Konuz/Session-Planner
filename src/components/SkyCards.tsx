@@ -39,7 +39,7 @@ function FieldFrameOverlay({ center, frameCenter, fovDeg }: { center: Field; fra
   )
 }
 
-export const ObjectCard = memo(function ObjectCard({ onDetails }: { onDetails: () => void }) {
+export const ObjectCard = memo(function ObjectCard({ onDetails, onFrame }: { onDetails: () => void; onFrame: () => void }) {
   const o = useTarget()
   const selected = useSelected()
   const photoKey = useOwnPhotoKey(o)
@@ -47,7 +47,6 @@ export const ObjectCard = memo(function ObjectCard({ onDetails }: { onDetails: (
   const annotationColors = useStore((s) => s.annotationColors)
   const addToPlan = useStore((s) => s.addToPlan)
   const setTab = useStore((s) => s.setTab)
-  const setCenterMode = useStore((s) => s.setCenterMode)
   const freeField = useStore((s) => s.freeField)
   const framePinned = useStore((s) => s.framePinned)
   const framing = useStore((s) => s.framing)
@@ -122,7 +121,7 @@ export const ObjectCard = memo(function ObjectCard({ onDetails }: { onDetails: (
             <button className="button small" onClick={onDetails} disabled={free} title={free ? 'Szczegóły są dostępne po wybraniu obiektu' : undefined}>
               Szczegóły obiektu
             </button>
-            <button className="button small" onClick={() => setCenterMode('framing')}>
+            <button className="button small" onClick={onFrame}>
               Kadruj
             </button>
             <button className={`button small${inPlan ? ' active' : ''}`} onClick={() => { addToPlan(o.i, o.id, fieldOf(o)); setTab('planner') }} disabled={inPlan}>

@@ -1,5 +1,6 @@
 import { Pause, Play, RotateCcw } from 'lucide-react'
-import { useEffect, useRef, useState, type ComponentType } from 'react'
+import { useCallback, useEffect, useRef, useState, type ComponentType } from 'react'
+import { flushSync } from 'react-dom'
 import { AltitudeChart } from '../components/AltitudeChart'
 import { ErrorBoundary } from '../components/ErrorBoundary'
 import { FramingPanel } from '../components/FramingPanel'
@@ -30,6 +31,23 @@ function hasWebGL2(): boolean {
   } catch {
     return false
   }
+}
+
+// Odstęp kadru od dolnej krawędzi przyklejonego paska górnego po przewinięciu.
+const REVEAL_GAP_PX = 8
+
+/** Przewija stronę do karty środkowej, gdy zdjęcie kadru nie mieści się w całości na ekranie (na węższych ekranach
+ *  karta stoi nad kartą obiektu z przyciskiem „Kadruj”). Na szerokim ekranie zwykle widać je obok, więc strona stoi.
+ *  Cel liczony od początku dokumentu i od wysokości paska, nie od jego bieżącego położenia: pasek przykleja się tylko
+ *  w obrębie #root (wysokość okna), więc niżej na stronie już go nie ma, a karta stoi tuż pod nim na górze strony. */
+function revealCenter(card: HTMLElement | null) {
+  if (!card) return
+  const topbar = document.querySelector<HTMLElement>('.topbar')
+  const view = (card.querySelector('.framing-view') ?? card).getBoundingClientRect()
+  if (view.top >= Math.max(0, topbar?.getBoundingClientRect().bottom ?? 0) && view.bottom <= innerHeight) return
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
+  const top = card.getBoundingClientRect().top + scrollY - (topbar?.offsetHeight ?? 0) - REVEAL_GAP_PX
+  scrollTo({ top: Math.max(0, top), behavior: reduced ? 'auto' : 'smooth' })
 }
 
 const MODES: { id: CenterMode; label: string }[] = [
@@ -81,6 +99,12 @@ export function SkyView() {
   const select = useStore((s) => s.select)
   const { catalog } = useCatalog()
   const [details, setDetails] = useState(false)
+  const centerRef = useRef<HTMLElement>(null)
+  // Kadr renderowany od razu (flushSync), żeby przewinąć do jego rzeczywistego położenia i wysokości.
+  const openFraming = useCallback(() => {
+    flushSync(() => setMode('framing'))
+    revealCenter(centerRef.current)
+  }, [setMode])
   const [playing, setPlaying] = useState(false)
   const space3DOpen = useStore((s) => s.space3DOpen)
   const setSpace3DOpen = useStore((s) => s.setSpace3DOpen)
@@ -124,10 +148,10 @@ export function SkyView() {
     <>
       <div className="sky-grid">
         <div className="col">
-          <ObjectCard onDetails={() => setDetails(true)} />
+          <ObjectCard onDetails={() => setDetails(true)} onFrame={openFraming} />
           <MoonCard />
         </div>
-        <section className="card sky-center">
+        <section ref={centerRef} className="card sky-center">
           {mode === 'dome' && <SkyDome playing={playing} />}
           {mode === 'framing' && <FramingPanel />}
           <div className="sky-toolbar">
