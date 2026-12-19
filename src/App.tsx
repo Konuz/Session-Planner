@@ -3,6 +3,7 @@ import { ErrorBoundary } from './components/ErrorBoundary'
 import { TopBar } from './components/TopBar'
 import { useCatalog } from './state/data'
 import { useStore } from './state/store'
+import { useUserDataSync } from './state/sync'
 import { SkyView } from './views/SkyView'
 
 const CatalogView = lazy(() => import('./views/CatalogView'))
@@ -51,6 +52,7 @@ function Boot() {
 }
 
 export function App() {
+  useUserDataSync()
   const tab = useStore((s) => s.tab)
   return (
     <>

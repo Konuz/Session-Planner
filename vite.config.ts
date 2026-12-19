@@ -4,6 +4,7 @@ import { loadEnv, type PreviewServer } from 'vite'
 import { defineConfig } from 'vitest/config'
 import { createHipsProxy } from './server/hipsProxy.ts'
 import { photoApi } from './server/photo.ts'
+import { userDataApi } from './server/userData.ts'
 import type { ServerResponse } from 'node:http'
 
 export default defineConfig(({ mode }) => {
@@ -24,6 +25,9 @@ export default defineConfig(({ mode }) => {
     const hipsApi = createHipsProxy(env)
     server.middlewares.use('/api/hips', (req, res) => {
       hipsApi(req, res).catch((error) => apiError(error, res))
+    })
+    server.middlewares.use('/api/user-data', (req, res) => {
+      userDataApi(req, res, env).catch((error) => apiError(error, res))
     })
   }
   return {

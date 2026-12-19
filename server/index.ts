@@ -5,11 +5,12 @@ import { extname, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createHipsProxy, type HipsProxyEnv } from './hipsProxy.ts'
 import { photoApi, type PhotoEnv } from './photo.ts'
+import { userDataApi, type UserDataEnv } from './userData.ts'
 
 const types: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json' }
 
 /** `ALLOWED_HOSTS`: nazwy (po przecinku), pod którymi serwer jest publikowany, np. za reverse proxy. */
-export type ServerEnv = PhotoEnv & HipsProxyEnv & { ALLOWED_HOSTS?: string }
+export type ServerEnv = PhotoEnv & HipsProxyEnv & UserDataEnv & { ALLOWED_HOSTS?: string }
 
 /**
  * Ochrona przed DNS rebinding: obca strona, której domena wskazuje na 127.0.0.1, wysyła własną nazwę w Host.
@@ -49,6 +50,7 @@ export function createAppServer({ distDir = fileURLToPath(new URL('../dist/', im
       apiRequest = url.pathname.startsWith('/api/')
       if (url.pathname.startsWith('/api/photo/')) return await photoApi(req, res, env, fetchImpl)
       if (url.pathname.startsWith('/api/hips/')) return await hipsApi(req, res)
+      if (url.pathname === '/api/user-data') return await userDataApi(req, res, env, fetchImpl)
       if (url.pathname.startsWith('/api/')) { res.writeHead(404).end(); return }
       if (req.method !== 'GET' && req.method !== 'HEAD') { res.writeHead(405, { Allow: 'GET, HEAD' }).end(); return }
       let path: string
